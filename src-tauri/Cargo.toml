@@ -20,6 +20,9 @@ serde_json = "1"
 percent-encoding = "2"
 # the pad relay (src/padrelay.rs): a plain WebSocket, without encryption (no ring, so it builds on ARM laptops)
 tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+# the Word link inside the app (src/wordrelay.rs): https with the system's own encryption (Windows: SChannel,
+# Mac: Security framework, Linux: OpenSSL), so no ring and no clang on ARM laptops
+native-tls = "0.2"
 
 # AI requests (tauri-plugin-http). On Windows the encryption (TLS) comes from Windows itself (native-tls):
 # the default (rustls with the ring library) needs the clang compiler on ARM computers (Snapdragon laptops).

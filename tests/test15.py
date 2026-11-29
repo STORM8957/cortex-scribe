@@ -51,7 +51,8 @@ async def main():
         await pg.mouse.click(bb['x']-60, bb['y']+bb['height']*0.5+60, button='left')
         w0 = await (await pg.query_selector('.obj-scr')).bounding_box()
         await pg.mouse.click(w0['x']+40, w0['y']+w0['height']*0.5, button='right'); await pg.wait_for_timeout(200)
-        await pg.click('.menu button:has-text("Put screenshots and videos in a new window")'); await pg.wait_for_timeout(200)
+        await pg.click('.menu button:has-text("Settings")'); await pg.wait_for_timeout(250)      # ⚙ Settings of the window
+        await pg.click('.winset label:has-text("Put screenshots and videos in a new window")'); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(200)
         await pg.mouse.click(w0['x']+40, w0['y']+w0['height']*0.5, button='right'); await pg.wait_for_timeout(200)
         await pg.click('.menu:not(.sub) button:has-text("Take a screenshot")'); await pg.wait_for_timeout(1500)
         d = await pg.evaluate("(()=>{for(const k of Object.keys(localStorage)) if(k.includes('data:note_')){return Object.values(JSON.parse(localStorage[k]).objs).filter(o=>o.t==='scr'&&!o.del).map(o=>[o.name, o.disp||'live', !!o.newWin])}})()")

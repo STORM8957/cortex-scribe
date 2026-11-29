@@ -349,18 +349,32 @@ document.addEventListener('keydown', (e) => {
    Folders you make (blocksIndex.folders), “Recently used” and “Recently added” (4 each),
    and inside every folder one section per kind: Notes, Papers (with new blank sheets),
    Text boxes, Texts, Windows, Pages, Other. */
-const blocksView = { folder: 'all', q: '' };
+const blocksView = { folder: 'all', q: '', pick: null };      // pick: the blocks ticked to delete (a Set) while choosing
 /* these sections always show (with how to fill them), the others only when they have blocks */
 const BLOCK_CAT_HOW = { note: 'Right-click a note box or sticky note → “Save as a block”.', paper: 'Right-click a sheet → “Save as a block” to keep it here, with everything on it.', tbox: 'Right-click a text box → “Save as a block”.', text: 'Select text on a page, right-click it → “Save as a block”.' };
 const recentUsed = (list) => list.filter((b) => b.used).sort((a, b) => b.used - a.used).slice(0, 4);
 const recentAdded = (list) => list.slice().sort((a, b) => (b.created || 0) - (a.created || 0)).slice(0, 4);
 function moveBlock(b, folder) { if (folder) b.folder = folder; else delete b.folder; saveBlocksIndex(); }
+/* delete blocks for good (asks first); things already pasted stay where they are */
+async function deleteBlocks(list) {
+  list = list.filter(Boolean); if (!list.length) return false;
+  const one = list.length === 1;
+  if (!(await confirmModal(one ? 'Delete the block “' + list[0].name + '”?' : 'Delete ' + list.length + ' blocks?', 'Things you already pasted stay where they are. This can’t be undone.', one ? 'Delete' : 'Delete ' + list.length, true))) return false;
+  const ids = new Set(list.map((b) => b.id)), arm = prefs.get('pasteArm', null);
+  blocksIndex.items = blocksIndex.items.filter((x) => !ids.has(x.id)); saveBlocksIndex();
+  for (const id of ids) Store.del('block_' + id).catch(() => {});
+  if (arm && arm.type === 'block' && ids.has(arm.id)) armPaste(null);
+  toast(one ? 'Block “' + list[0].name + '” deleted.' : list.length + ' blocks deleted.');
+  return true;
+}
 function blockMoveItems(b, after) {
   return [{ label: 'Move “' + b.name + '” to', header: true },
     { label: 'No folder', icon: 'blocks', checked: !blockFolder(b.folder), fn: () => { moveBlock(b, null); after(); } },
     ...blocksIndex.folders.map((f) => ({ label: f.name, icon: 'folder', checked: b.folder === f.id, fn: () => { moveBlock(b, f.id); toast('Moved to “' + f.name + '”.'); after(); } })),
     { sep: true },
-    { label: 'New folder…', icon: 'plus', fn: async () => { const n = await promptModal('New folder for blocks', 'Name', '', 'Make folder'); if (n && n.trim()) { const f = addBlockFolder(n); moveBlock(b, f.id); toast('Moved to “' + f.name + '”.'); after(); } } }];
+    { label: 'New folder…', icon: 'plus', fn: async () => { const n = await promptModal('New folder for blocks', 'Name', '', 'Make folder'); if (n && n.trim()) { const f = addBlockFolder(n); moveBlock(b, f.id); toast('Moved to “' + f.name + '”.'); after(); } } },
+    { sep: true },
+    { label: 'Delete “' + b.name + '”', icon: 'trash', danger: true, fn: async () => { if (await deleteBlocks([b])) after(); } }];
 }
 async function deleteBlockFolder(f) {
   const inside = blocksIndex.items.filter((b) => b.folder === f.id);
@@ -405,7 +419,10 @@ async function openBlocks(folder) {
     const search = h('input', { class: 'field blk-search', type: 'search', placeholder: 'Search blocks…', 'aria-label': 'Search blocks', value: blocksView.q });
     const lists = h('div', { class: 'blk-lists' });
     search.addEventListener('input', () => { blocksView.q = search.value; fill(); });
-    body.append(search, lists);
+    // choosing several blocks to delete at once
+    const choose = h('button', { class: 'btn small blk-choose', 'aria-pressed': String(!!blocksView.pick), onclick: () => { blocksView.pick = blocksView.pick ? null : new Set(); render(); } }, svg('check'), blocksView.pick ? 'Done choosing' : 'Choose blocks to delete');
+    const pickBar = blocksView.pick ? h('div', { class: 'mpick-bar blk-pickbar' }) : null;
+    body.append(h('div', { class: 'blk-searchrow' }, search, choose), pickBar, lists);
     const fill = () => {
       lists.textContent = '';
       const arm = prefs.get('pasteArm', null);
@@ -420,9 +437,11 @@ async function openBlocks(folder) {
         t.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu(t, blockMoveItems(b, render)); });
         return t;
       };
+      const pick = blocksView.pick;
       const row = (b) => {
         const f = blockFolder(b.folder), armed = arm && arm.type === 'block' && arm.id === b.id;
-        return h('div', { class: 'mrow', 'data-id': b.id },
+        const box = pick ? h('input', { type: 'checkbox', class: 'mpick', checked: pick.has(b.id) ? true : null, 'aria-label': 'Choose “' + b.name + '”', onchange: (e) => { if (e.target.checked) pick.add(b.id); else pick.delete(b.id); updPick(); } }) : null;
+        return h('div', { class: 'mrow', 'data-id': b.id }, box,
           h('div', { class: 'mthumb blk' }, svg(blockIcon(b))),
           h('div', { class: 'minfo' }, h('b', null, b.name + (armed ? '  · on the Paste button' : '')), h('small', null, [b.info, f && sel0 === 'all' ? 'in ' + f.name : null, new Date(b.created).toLocaleDateString()].filter(Boolean).join(' · '))),
           h('div', { class: 'macts' },
@@ -430,9 +449,20 @@ async function openBlocks(folder) {
             h('button', { class: 'btn small', onclick: () => { armPaste({ type: 'block', id: b.id, name: b.name }); toast('The Paste button now pastes “' + b.name + '”.'); fill(); } }, 'Use for Paste'),
             h('button', { class: 'btn small blk-move', title: 'Move it to another folder', onclick: (e) => openMenu(e.currentTarget, blockMoveItems(b, render)) }, svg('folder'), 'Move'),
             h('button', { class: 'btn small', onclick: async () => { const n = await promptModal('Rename block', 'Name', b.name, 'Rename'); if (n && n.trim()) { b.name = n.trim().slice(0, 80); saveBlocksIndex(); fill(); } } }, 'Rename'),
-            h('button', { class: 'btn small', onclick: async () => { if (!(await confirmModal('Delete the block “' + b.name + '”?', 'Things you already pasted stay where they are.', 'Delete', true))) return; blocksIndex.items = blocksIndex.items.filter((x) => x !== b); saveBlocksIndex(); Store.del('block_' + b.id).catch(() => {}); if (armed) armPaste(null); render(); } }, 'Delete')));
+            h('button', { class: 'btn small del', onclick: async () => { if (await deleteBlocks([b])) render(); } }, svg('trash'), 'Delete')));
       };
-      if (!q && scope.length) {
+      const shownNow = scope.filter(match);
+      const updPick = () => {
+        if (!pickBar) return;
+        for (const id of [...pick]) if (!blocksIndex.items.some((x) => x.id === id)) pick.delete(id);
+        pickBar.textContent = '';
+        const n = pick.size, allOn = shownNow.length && shownNow.every((b) => pick.has(b.id));
+        pickBar.append(h('span', { class: 'hint mpick-n' }, n ? n + ' chosen' : 'Tick the blocks you want to delete'),
+          h('button', { class: 'btn small', onclick: () => { for (const b of shownNow) { if (allOn) pick.delete(b.id); else pick.add(b.id); } fill(); } }, allOn ? 'Choose none' : 'Choose all' + (q || sel0 !== 'all' ? ' shown' : '')),
+          h('button', { class: 'btn small danger', disabled: n ? null : true, onclick: async () => { if (await deleteBlocks(blocksIndex.items.filter((x) => pick.has(x.id)))) { blocksView.pick = null; render(); } } }, svg('trash'), n ? 'Delete chosen (' + n + ')' : 'Delete chosen'));
+      };
+      updPick();
+      if (!q && scope.length && !pick) {
         const used = recentUsed(scope), added = recentAdded(scope);
         const rec = h('div', { class: 'blk-recent' });
         if (used.length) rec.append(h('div', { class: 'blk-rcol', 'data-recent': 'used' }, h('div', { class: 'mgroup' }, svg('clock'), 'Recently used'), h('div', { class: 'blk-tiles' }, used.map(tile))));

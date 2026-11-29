@@ -9,7 +9,7 @@ const SECTIONS = [['home', 'Home', 'home'], ['notes', 'Notebooks', 'book'], ['wo
   ['task', 'Task projects', 'checklist', 1], ['study', 'Study projects', 'learn', 1], ['logbook', 'Coding logbook', 'code', 1]];
 /* the coming sections (marked 1 above) are a preview with example data. They can be hidden, e.g. for a demo:
    View → “Coming sections (preview)” (pref 'previews'). PREVIEWS_DEFAULT is what a new user sees. */
-const PREVIEWS_DEFAULT = false;   // off for the testers (v35–v37); on in Kawi's main copy
+const PREVIEWS_DEFAULT = true;    // on in the main version; the testers' version (v35/v36) had it off
 const showPreviews = () => !!prefs.get('previews', PREVIEWS_DEFAULT);
 const isPreviewSec = (k) => !!(SECTIONS.find((x) => x[0] === k) || [])[3];
 let secOpen = null, secArg = null;

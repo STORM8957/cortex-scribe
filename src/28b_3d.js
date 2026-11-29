@@ -351,7 +351,15 @@ function floorFor(st, box) {
 /* the shared camera for a view's state: orbit (th, ph, dist around tgt) and its own angle of view (st.fov: a Blender
    camera's, 54_blender.js; normally 40°) */
 function camSetup(st, W, H) {
-  const cam = V3.cam, t = st.tgt;
+  const t = st.tgt;
+  if (st.ortho > 0 && V3.T.OrthographicCamera) {       // a flat view (Blender's orthographic): st.ortho = the width of the longer side
+    const c = V3.ocam || (V3.ocam = new V3.T.OrthographicCamera(-1, 1, 1, -1, -4000, 4000)), a = W / H, half = st.ortho / 2;
+    c.left = -(a >= 1 ? half : half * a); c.right = -c.left; c.top = a >= 1 ? half / a : half; c.bottom = -c.top;
+    c.position.set(t.x + st.dist * Math.sin(st.ph) * Math.sin(st.th), t.y + st.dist * Math.cos(st.ph), t.z + st.dist * Math.sin(st.ph) * Math.cos(st.th));
+    c.lookAt(t); c.updateProjectionMatrix(); if (c.updateMatrixWorld) c.updateMatrixWorld();
+    return c;
+  }
+  const cam = V3.cam;
   cam.aspect = W / H; cam.fov = st.fov > 1 && st.fov < 170 ? st.fov : 40; cam.updateProjectionMatrix();
   cam.position.set(t.x + st.dist * Math.sin(st.ph) * Math.sin(st.th), t.y + st.dist * Math.cos(st.ph), t.z + st.dist * Math.sin(st.ph) * Math.cos(st.th));
   cam.lookAt(t); if (cam.updateMatrixWorld) cam.updateMatrixWorld();
@@ -389,15 +397,18 @@ function make3DView(host, getItems, opts = {}) {
     else if (st.key !== key || !st.tgt) { fitState(st); st.key = key; }
     const fk = key + '#' + items.map((i) => (i.pos || [0, 0, 0]).join(',')).join('|');
     if (st.floorKey !== fk) { st.floorKey = fk; floorFor(st); }   // pieces moved: the floor follows them
-    renderState(st, W, H);
+    if (opts.fov) { const f = opts.fov(v, W, H); if (f > 1 && f < 170) st.fov = f; }      // a Blender window: Blender's angle of view
+    const pic = opts.portal ? opts.portal(v, W, H) : null;     // a Blender window: Blender's own picture of this view (54_blender.js)
+    v.portalOn = !!pic;
+    if (!pic) renderState(st, W, H);
     if (cv.width !== W) cv.width = W;
     if (cv.height !== H) cv.height = H;
-    const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, W, H); ctx.drawImage(V3.r.domElement, 0, 0, W, H);
+    const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, W, H); ctx.drawImage(pic || V3.r.domElement, 0, 0, W, H);
   };
   const draw = () => { if (st.raf) return; st.raf = requestAnimationFrame(() => { st.raf = 0; try { render(); } catch (e) { console.error(e); } }); };
   let loopRaf = 0;
   let lastT = 0;
-  const loop = (t) => { loopRaf = 0; if (!cv.isConnected || !v.spin || v.paused || v.live) { lastT = 0; return; } const dt = lastT ? Math.min(0.1, (t - lastT) / 1000) : 0; lastT = t; st.th += v.rate * dt; try { render(); } catch {} loopRaf = requestAnimationFrame(loop); };
+  const loop = (t) => { loopRaf = 0; if (!cv.isConnected || !v.spin || v.paused || v.live) { lastT = 0; return; } const dt = lastT ? Math.min(0.1, (t - lastT) / 1000) : 0; lastT = t; st.th += v.rate * dt; try { render(); if (opts.onSpin) opts.onSpin(v); } catch {} loopRaf = requestAnimationFrame(loop); };
   let ro = null;
   Object.assign(v, {
     draw,
@@ -408,7 +419,7 @@ function make3DView(host, getItems, opts = {}) {
       if (!c || !Array.isArray(c.tgt) || !V3.T) return;
       const num = (x, d) => (isFinite(+x) ? +x : d);      // 0 is a real angle (a camera looking straight down)
       st.th = num(c.th, 0); st.ph = clamp(num(c.ph, 1.15), 0.01, Math.PI - 0.01); st.dist = clamp(num(c.dist, 6) || 6, 0.05, 4000);
-      st.tgt = new V3.T.Vector3(+c.tgt[0] || 0, +c.tgt[1] || 0, +c.tgt[2] || 0); st.fov = +c.fov || 0;
+      st.tgt = new V3.T.Vector3(+c.tgt[0] || 0, +c.tgt[1] || 0, +c.tgt[2] || 0); st.fov = +c.fov || 0; st.ortho = +c.ortho || 0;
       if (!st.key) st.key = '__cam';
       draw();
     },
@@ -417,6 +428,7 @@ function make3DView(host, getItems, opts = {}) {
       const items = getItems(); if (!items || !V3.T || !st.tgt) return null;
       showOnly(items);
       const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return null;
+      if (opts.fov) { const f = opts.fov(v, r.width, r.height); if (f > 1 && f < 170) st.fov = f; }
       const cam = camSetup(st, r.width, r.height), rc = new V3.T.Raycaster();
       rc.setFromCamera(new V3.T.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), cam);
       return rc;
@@ -427,11 +439,12 @@ function make3DView(host, getItems, opts = {}) {
       const items = getItems(); if (!items || !V3.r) return null;
       showOnly(items);
       if (!st.tgt) { fitState(st); st.key = items.map((i) => i.key).join('|'); }
-      renderState(st, W, H);
-      const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(V3.r.domElement, 0, 0, W, H);
+      const pic = opts.portal && v.portalOn ? opts.portal(v, W, H, true) : null;     // Blender's newest picture of this view
+      if (!pic) renderState(st, W, H);
+      const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(pic || V3.r.domElement, 0, 0, W, H);
       return c;
     },
-    destroy() { V3.views.delete(v); if (ro) ro.disconnect(); if (loopRaf) cancelAnimationFrame(loopRaf); },
+    destroy() { V3.views.delete(v); if (ro) ro.disconnect(); if (loopRaf) cancelAnimationFrame(loopRaf); if (opts.onDestroy) opts.onDestroy(); },
   });
   let camT = null;
   const camSaved = () => { if (!opts.onCam || !st.tgt) return; clearTimeout(camT); camT = setTimeout(() => { const r3 = (x) => Math.round(x * 1000) / 1000; opts.onCam({ th: r3(st.th), ph: r3(st.ph), dist: r3(st.dist), tgt: [r3(st.tgt.x), r3(st.tgt.y), r3(st.tgt.z)] }); }, 400); };
@@ -512,6 +525,7 @@ function make3DWindow(o, s) {
   const cmdB = stop(h('button', { class: 'w3-btn', title: 'Command: tell the AI what to change', onclick: () => { cmdRow.hidden = !cmdRow.hidden; if (!cmdRow.hidden) cmdIn.focus(); } }, svg('cmd'), h('span', null, 'Cmd')));
   const linkB = stop(h('button', { class: 'w3-btn', title: 'Link another 3D model into this window', onclick: (e) => linkMenuWin(e.currentTarget, oid()) }, svg('link'), h('span', null, 'Link')));
   const expB = stop(h('button', { class: 'w3-btn', title: 'Expand to full screen', onclick: () => expandWin(oid()) }, svg('fit'), h('span', null, 'Expand')));
+  const cogB = stop(h('button', { class: 'w3-btn w3-cog', title: 'Settings of this window (spin, X-ray, what it shows; Blender’s)', 'aria-label': 'Settings of this window', onclick: (e) => winSettingsFor(oid(), e.currentTarget) }, svg('cog')));
   const disB = stop(h('button', { class: 'w3-btn', title: 'Dissect: the AI takes the model apart into its pieces. Right-click → Pieces for more.', onclick: (e) => piecesMenu(e.currentTarget, oid()) }, svg('dissect'), h('span', null, 'Dissect')));
   const body = h('div', { class: 'w3-body' });
   const fallback = h('img', { class: 'w3-fallback', alt: '', hidden: true, draggable: 'false' });
@@ -524,7 +538,7 @@ function make3DWindow(o, s) {
   const stage = h('div', { class: 'w3-stage' });
   stage.append(fallback, media, video);
   body.append(stage, msg, recBadge);
-  el.append(h('div', { class: 'w3-head', title: 'Drag here to move the window. Right-click for more.' }, del, name, cmdB, disB, linkB, expB), body, cmdRow);
+  el.append(h('div', { class: 'w3-head', title: 'Drag here to move the window. Right-click for more.' }, del, name, cmdB, disB, linkB, cogB, expB), body, cmdRow);
   el._w3 = { name, body, stage, fallback, media, video, msg, recBadge, del, cmdB, disB, linkB, cmdRow, view: null, scene: null, mediaKey: null };
   blDecorate(el);       // the Blender tools (shown only in Blender windows)
   winKit(el, body, stage, () => doc && doc.objs[oid()], s).watchVideo(video);
@@ -537,11 +551,8 @@ function make3DWindow(o, s) {
       onDown: (e) => { if (e && e.ctrlKey) return; const id = oid(); if (!cur || !(sel.surf === s && sel.ids.has(id))) selectOnly(s, [id]); },
       onContext: (e) => { const id = oid(); if (e.ctrlKey && cur && !cur.ro) return ctrlPick(s, id); if (!(sel.surf === s && sel.ids.has(id))) selectOnly(s, [id]); openMenu(pointAnchor(e.clientX, e.clientY), selMenuItems()); },
       onCam: (cam) => { const ob = doc && doc.objs[oid()]; if (!ob || !cur || cur.ro) return; ob.cam = cam; saveDoc('main'); },
-      // Blender windows (54_blender.js): the camera stays while objects change; click to select, tools to move them
-      key: () => blViewKey(oid()),
-      toolDown: (e, v) => blToolDown(oid(), e, v),
-      onClick: (e, v) => blClick(oid(), e, v),
-      onTurned: (v) => blTurned(oid(), v),
+      // Blender windows (54_blender.js): Blender's own picture; the camera stays while objects change; click to select, tools to move them
+      ...blViewOpts(oid),
     });
     blWindowReady(el, oid());
     body.append(recBadge);
@@ -644,7 +655,7 @@ function addLinkWin(id, name, scene) {
   refreshWinSnapshot(id);
   toast('“' + (name || 'Model') + '” is linked. Move it in Format (right panel) under “Linked models”.');
 }
-function openExpanded(title, getItems, extra) {
+function openExpanded(title, getItems, extra, vopts) {
   const host = h('div', { class: 'v3-host' });
   let v = null;
   const key = (e) => { if (e.key === 'Escape' && !document.querySelector('.scrim,.menu')) { e.preventDefault(); e.stopPropagation(); close(); } };
@@ -659,7 +670,7 @@ function openExpanded(title, getItems, extra) {
   document.body.append(ov);
   document.addEventListener('keydown', key, true);
   try { const fs = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (fs && fs.catch) fs.catch(() => {}); } catch {}
-  v = make3DView(host, getItems, {});
+  v = make3DView(host, getItems, vopts || {});
   v.draw();
   return { view: v, close };
 }
@@ -669,10 +680,12 @@ async function expandWin(id) {
   const get = () => { const o = doc && doc.objs[id]; return o && !o.del ? itemsForObj(o) : null; };
   const extra = cur.ro ? [] : [
     h('button', { class: 'tb', title: 'Command: tell the AI what to change', onclick: async () => { const t = await promptModal('Change the 3D model', 'What should change?', '', 'Change', 'e.g. make it gold, add a stand'); if (t) cmdWin(id, t); } }, svg('cmd'), h('span', null, 'Cmd')),
-    h('button', { class: 'tb', title: 'Link another 3D model', onclick: (e) => linkMenuWin(e.currentTarget, id) }, svg('link'), h('span', null, 'Link')),
+    ...(blRoot(o0) ? [] : [h('button', { class: 'tb', title: 'Link another 3D model', onclick: (e) => linkMenuWin(e.currentTarget, id) }, svg('link'), h('span', null, 'Link'))]),
   ];
-  const x = openExpanded(o0.name || '3D model', get, extra);
+  if (blRoot(o0)) extra.push(h('button', { class: 'tb', title: 'Blender’s panels (N)', onclick: () => blPanExpandToggle() }, svg('sliders'), h('span', null, 'Panels')));
+  const x = openExpanded(o0.name || '3D model', get, extra, blRoot(o0) ? blViewOpts(() => id, 'x') : null);     // a Blender window: Blender's picture here too
   expandedWin = { id, view: x.view, close: x.close };
+  if (blRoot(o0)) { blCamsFollow(); if (blPanOn(o0)) blPanExpandToggle(true); }
 }
 function linkRowWin(o, i) {
   const l = o.links[i];

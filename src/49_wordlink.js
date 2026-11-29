@@ -674,8 +674,10 @@ function wlHelp() {
   modal({ title: 'Word link: how to set it up', wide: true, body: [
     h('p', null, 'The Word link keeps a Word document and an A4 page here the same while you write in either. It runs on your computer: in the desktop app and in the browser version (not inside Claude).'),
     h('ol', { class: 'wl-steps' },
-      h('li', null, h('b', null, 'Once: '), 'open a terminal in the Cortex Scribe folder and run ', code('npm install'), ' then ', code('npm run word:setup'), '. Windows asks once whether to trust a certificate for “localhost”: choose Yes. Then close Word completely and open it again.'),
-      h('li', null, h('b', null, 'Each time: '), Platform.desktop ? 'nothing to do: the desktop app starts the link by itself (open Cortex Scribe before Word, or press Retry in Word).' : ['run ', code('npm run word'), ' and leave that window open. (The desktop app does this by itself.)']),
+      Platform.desktop
+        ? h('li', null, h('b', null, 'Once: '), 'sidebar → Word link → ', h('b', null, 'Set up Word'), '. Windows asks once whether to install a certificate for “localhost”: choose Yes. Then close Word completely and open it again.')
+        : h('li', null, h('b', null, 'Once: '), 'open a terminal in the Cortex Scribe folder and run ', code('npm install'), ' then ', code('npm run word:setup'), '. Windows asks once whether to trust a certificate for “localhost”: choose Yes. Then close Word completely and open it again.'),
+      h('li', null, h('b', null, 'Each time: '), Platform.desktop ? 'nothing to do: the link runs inside Cortex Scribe (open Cortex Scribe before Word, or press Retry in Word’s panel).' : ['run ', code('npm run word'), ' and leave that window open. (The desktop app has the link built in.)']),
       h('li', null, h('b', null, 'In Word: '), 'Home tab → ', h('b', null, 'Cortex Scribe'), '. A panel opens and connects.'),
       h('li', null, h('b', null, 'Here: '), 'Home → Word link → ', h('b', null, 'Open it here'), '. The document appears as an A4 page.')),
     h('p', { class: 'hint' }, 'The browser version (inkling.html) asks once for the code shown in the Word link window. Pictures and tables stay exactly as they are in Word and show here as boxes; drawings, boxes and notes you add here never change the Word file.'),
@@ -709,8 +711,8 @@ function renderWordSection() {
     '<li>Pictures stay as they are in Word (shown here as boxes)</li><li>Your drawings, boxes and notes stay here and never change the Word file</li></ul>' +
     '<div class="sx-row"><button class="sx-btn small" data-act="wlhelp">How to set it up</button></div></section>';
   secView.innerHTML = '<div class="sx sx-wordsec"><div class="sx-top"><div class="sx-hello"><h1>Word link</h1><p>An A4 page here and a Word document stay the same while you write in either.</p></div></div>' +
-    '<div class="sx-grid wordsec">' + wordCardHtml() + find + how + '</div></div>';
-  wlWireCode(secView); setTimeout(() => wlConnect(), 0);
+    '<div class="sx-grid wordsec">' + wordCardHtml() + (WordBridge.canSetup ? '<section class="sx-card sx-wsetup" id="sxWordSetup"></section>' : '') + find + how + '</div></div>';
+  wlWireCode(secView); setTimeout(() => wlConnect(Platform.desktop), 0); wlSetupCard();      // the desktop app checks right away (then Set up Word shows if needed)
   const fi = secView.querySelector('#wlFind');
   if (fi) { let t = 0; fi.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => wlFindShow(fi.value), 250); }); wlFindShow(''); }
 }
@@ -748,7 +750,8 @@ function wordCardHtml() {
   if (!WordBridge.available) body = '<p class="muted">Keep a Word document and a page here the same while you write in either. Works in the desktop app and the browser version on your computer.</p><div class="sx-row">' + help + '</div>';
   else if (WL.state === 'code') body = '<p class="muted">Type the code shown in the Word link window (the one started with <code>npm run word</code>).</p>' + (WL.err ? '<p class="wl-err">' + sxEsc(WL.err) + '</p>' : '') + '<div class="sx-row"><input class="wl-codein" id="wlCode" inputmode="numeric" maxlength="6" placeholder="123456" aria-label="Code from the Word link window"><button class="sx-btn small primary" data-act="wlcode">Connect</button>' + help + '</div>';
   else if (WL.state === 'connecting') body = '<p class="muted">Connecting to the Word link on this computer…</p>';
-  else if (WL.state === 'nobridge' && Platform.desktop && WL.bridge && WL.bridge.state === 'missing') body = '<p class="muted">The Word link isn’t in the installed app yet: it comes in a later version. Until then it works when Cortex Scribe runs from its folder (<code>npm run app</code>).</p><div class="sx-row">' + help + '</div>';
+  else if (WL.settingUp) body = '<p class="muted"><span class="spinner"></span> Setting up Word… If Windows asks whether to install a certificate for “localhost”, choose <b>Yes</b>.</p>';
+  else if (WL.state === 'nobridge' && Platform.desktop && WL.bridge && WL.bridge.state === 'nocert') body = '<p class="muted">One step first: <b>Set up Word</b>. It makes a safe certificate for the link (Windows asks once whether to trust it: choose <b>Yes</b>) and adds the Cortex Scribe button to Word.</p>' + (WL.setupMsg ? '<p class="wl-err">' + sxEsc(WL.setupMsg) + '</p>' : '') + '<div class="sx-row"><button class="sx-btn small primary" data-act="wlsetup">Set up Word</button>' + help + '</div>';
   else if (WL.state === 'nobridge' && Platform.desktop && WL.bridge && WL.bridge.detail) body = '<p class="muted">The Word link couldn’t start:</p><pre class="wl-said">' + sxEsc(WL.bridge.detail.slice(-400)) + '</pre><div class="sx-row"><button class="sx-btn small primary" data-act="wlconnect">Try again</button>' + help + '</div>';
   else if (WL.state === 'nobridge') body = '<p class="muted">The Word link isn’t running on this computer. Start it with <code>npm run word</code>, then try again.</p><div class="sx-row"><button class="sx-btn small primary" data-act="wlconnect">Try again</button>' + help + '</div>';
   else if (WL.state !== 'on') body = '<p class="muted">Link a Word document with an A4 page: what you write in one shows up in the other. Your drawings and notes stay here.</p><div class="sx-row"><button class="sx-btn small primary" data-act="wlconnect">Connect</button>' + help + '</div>';
@@ -802,4 +805,44 @@ Object.assign(SEC_ACTS, {
   wlopen: (key) => wlOpenHere(key),
   wlopenfile: (i) => wlOpenFile(i),
   wlhelp: () => wlHelp(),
+  wlsetup: () => wlSetup(),
+  wlunsetup: () => wlRemoveButton(),
 });
+/* ---- Set up Word (desktop app): a certificate for https://localhost and the Cortex Scribe button in Word ---- */
+async function wlSetup() {
+  if (!WordBridge.canSetup || WL.settingUp) return;
+  WL.settingUp = true; WL.setupMsg = ''; wlRefresh(); wlSetupCard();
+  let r;
+  try { r = await WordBridge.setup(); } catch (e) { r = { ok: false, detail: String((e && e.message) || e) }; }
+  WL.settingUp = false;
+  if (r && r.ok) {
+    prefs.set('wordUsed', true);
+    modal({ title: 'Word is set up', body: [h('p', null, 'Close Word completely (every Word window) and open it again. Then, on Word’s Home tab, press ', h('b', null, 'Cortex Scribe'), ': a panel opens and connects to this app by itself.'),
+      h('p', { class: 'hint' }, 'Keep Cortex Scribe open while you use Word: the link runs inside it. Next time the panel opens by itself with documents you linked.')], actions: [{ label: 'OK', kind: 'primary' }] });
+    WL.tries = 0; WL.state = 'off';
+    if (!WL.conn) wlConnect(true);
+  } else WL.setupMsg = (r && r.detail) || 'Set up didn’t finish. Try again.';
+  wlRefresh(); wlSetupCard();
+}
+async function wlRemoveButton() {
+  if (!WordBridge.canSetup) return;
+  if (!(await confirmModal('Take the Cortex Scribe button out of Word?', 'Linked pages stay as they are. You can set Word up again any time.', 'Remove'))) return;
+  try { await WordBridge.removeButton(); toast('The Cortex Scribe button is gone from Word (after Word is restarted).'); } catch (e) { toast('Couldn’t remove it: ' + ((e && e.message) || e)); }
+  wlSetupCard();
+}
+/* the Word link screen's card about the setup: what is done, Set up Word, take the button out again */
+async function wlSetupCard() {
+  const box = secOpen === 'word' && secView.querySelector('#sxWordSetup'); if (!box || !WordBridge.canSetup) return;
+  let st = null; try { st = await WordBridge.setupStatus(); } catch {}
+  if (!box.isConnected) return;
+  const tick = (on, t) => '<li class="' + (on ? 'ok' : 'no') + '">' + (on ? '✓ ' : '○ ') + t + '</li>';
+  const linux = st && st.os === 'linux';
+  box.innerHTML = '<h3>' + sxIc('cog', 'violet') + 'Word setup</h3>' +
+    (linux ? '<p class="muted">Word for the desktop isn’t available on Linux. In Word on the web: Insert → Add-ins → Upload My Add-in → the file <code>word-addin/manifest.xml</code>.</p>'
+      : '<ul class="wl-setup">' + tick(st && st.cert, 'A safe certificate for the link') + tick(st && st.button, 'The Cortex Scribe button in Word') + '</ul>' +
+        (WL.settingUp ? '<p class="muted"><span class="spinner"></span> Setting up…</p>' : '') + (WL.setupMsg ? '<p class="wl-err">' + sxEsc(WL.setupMsg) + '</p>' : '') +
+        '<div class="sx-row"><button class="sx-btn small' + (st && st.cert && st.button ? '' : ' primary') + '" data-act="wlsetup"' + (WL.settingUp ? ' disabled' : '') + '>' + (st && st.cert && st.button ? 'Set up again' : 'Set up Word') + '</button>' +
+        (st && st.button ? '<button class="sx-btn small" data-act="wlunsetup">Take the button out of Word</button>' : '') + '</div>' +
+        '<p class="muted small">After setting up, close Word completely and open it again. Keep Cortex Scribe open while you use Word: the link runs inside it.</p>');
+  wireSecView(box);
+}

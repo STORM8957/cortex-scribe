@@ -126,7 +126,7 @@ async def main():
         print('windows for pieces: all', n1 - n0, '| chosen', n2 - n1, '| named after the pieces:', names[1:])
         # 8. spin: slower by default, speed adjustable
         await pg.keyboard.press('Escape')
-        await right_click_head(pg, 0); await menu_path(pg, 'Spin speed', 'Fast'); await pg.wait_for_timeout(1300)
+        await right_click_head(pg, 0); await menu_path(pg, 'Settings'); await pg.click('.winset .chip:has-text("Fast")'); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(1300)
         w = (await pg.evaluate(DOC))[0]
         print('spin speed: fast', w.get('spinSpeed'), '| spinning', w.get('spin'))
         # 9. Ctrl + right-click two windows, then one menu changes both
@@ -136,7 +136,7 @@ async def main():
         toast = await pg.evaluate("[...document.querySelectorAll('.toast')].map(t => t.innerText).pop() || ''")
         await right_click_head(pg, 1)
         head = await pg.evaluate("(document.querySelector('.menu .mlabel') || {}).innerText")
-        await menu_path(pg, 'Spin'); await pg.wait_for_timeout(1300)
+        await menu_path(pg, 'Settings for all'); await pg.click('.winset label.set-check:has-text("Spin")'); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(1300)
         ws = await pg.evaluate(DOC)
         print('Ctrl + right-click:', '2 windows chosen' in toast, '| menu:', head, '| both spin now:', [bool(o.get('spin')) for o in ws[1:3]])
         chosen = [o['id'] for o in ws if o.get('spin')][-2:]

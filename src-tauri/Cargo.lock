@@ -1854,6 +1854,7 @@ dependencies = [
 name = "inkling"
 version = "0.1.0"
 dependencies = [
+ "native-tls",
  "percent-encoding",
  "serde",
  "serde_json",

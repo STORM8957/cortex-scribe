@@ -277,7 +277,9 @@ async def main():
         await mp.add_init_script("localStorage.setItem('inkling:pref:padDev', JSON.stringify('phone2'))")   # its own device (the tabs here share one storage)
         await mp.add_init_script("Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' })")
         await mp.set_viewport_size({'width': 390, 'height': 844})
-        await mp.goto(APP); await mp.wait_for_timeout(2500)
+        await mp.goto(APP); await mp.wait_for_timeout(1500)
+        try: await mp.wait_for_selector('#pmLeave', timeout=8000)      # under load the pad can take a few seconds
+        except Exception: pass
         print('phone opened later: pad straight away', await mp.query_selector('.padmode') is not None, '|', await mp.inner_text('.pm-conn') if await mp.query_selector('.pm-conn') else None, '| no offer bar:', await mp.query_selector('#padOffer') is None)
         await mp.click('#pmLeave'); await mp.wait_for_timeout(900)
         print('My notes:', await mp.query_selector('.padmode') is None, '| page open:', await mp.evaluate("(document.getElementById('titleIn')||{}).value"))
@@ -290,6 +292,8 @@ async def main():
         # “Drawing pad” in the sidebar: the offer, or a pasted link / typed code
         ty = await cctx.new_page(); ty.on('pageerror', lambda e: errs.append('typed: ' + str(e)))
         await ty.goto(APP); await ty.wait_for_timeout(1600)
+        try: await ty.wait_for_selector('#pmLeave', timeout=8000)
+        except Exception: pass
         print('a computer opening Inkling while the link is open: pad first', await ty.query_selector('.padmode') is not None)
         await ty.click('#pmLeave'); await ty.wait_for_timeout(900)
         print('My notes on the computer:', await ty.query_selector('.padmode') is None, '| no “Be the pad?” right after leaving:', await ty.query_selector('#padOffer') is None)

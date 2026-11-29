@@ -160,19 +160,15 @@ function w3MenuItems(o) {
   const bl = blRoot(o);       // a Blender window: Blender's own items first (54_blender.js)
   const items = bl ? blMenuItems(o) : [{ label: '3D window: ' + (o.name || '3D model'), header: true }];
   if (cur.ro) return items;
-  items.push({ label: 'Add a note with an arrow', icon: 'note', fn: () => addWinNote(o.id) },
-    { label: 'Take a screenshot', icon: 'image', fn: () => takeShot(o.id) },
-    { label: 'Put screenshots and videos in a new window (keep this one live)', checked: !!o.newWin, fn: () => setOpt(o, 'newWin', !o.newWin) },
+  // the on/off choices (spin, speed, X-ray, what it shows, new windows, pausing, lock, pin) are in ⚙ Settings (56_winset.js)
+  if (!bl) items.push({ label: 'Settings… (spin, X-ray, what it shows)', icon: 'cog', fn: () => winSettingsFor(o.id, findObjEl(o.id) || pointAnchor(innerWidth / 2, innerHeight / 3)) });
+  items.push({ label: 'Take a screenshot', icon: 'image', fn: () => takeShot(o.id) },
     { label: recState.has(o.id) ? 'Recording (running)' : 'Recording', icon: 'video', sub: () => recordingSub(o) },
-    { label: 'Show in the window', icon: 'eye', sub: () => showSub(o) },
-    { sep: true },
-    { label: 'Pause the 3D engine behind pictures and videos', checked: o.engineOff !== false, fn: () => setOpt(o, 'engineOff', o.engineOff === false) },
-    { label: 'Spin', checked: !!o.spin, fn: () => setOpt(o, 'spin', !o.spin) },
-    { label: 'Spin speed', icon: 'refresh', sub: () => SPIN_SPEEDS.map(([l, v]) => ({ label: l + (v === SPIN_DEFAULT ? ' (normal)' : ''), checked: spinRate(o) === v, fn: () => { o.spinSpeed = v; setOpt(o, 'spin', true); } })) },
-    bl ? { label: 'Pieces: arrange the objects, X-ray, a window per object', icon: 'dissect', sub: () => blPiecesItems(o) } : { label: 'Pieces: dissect, inside parts, arrange', icon: 'dissect', sub: () => piecesItems(o) },
-    { label: 'Describe the object for the AI…', icon: 'edit', fn: () => describeWin(o.id) },
-    { label: 'New camera angle window', icon: 'cube', fn: () => newCameraWindow(o.id) });
-  if (!bl && BL.state === 'on') items.push({ label: 'Send this model to Blender', icon: 'upload', fn: () => blSendWin(o.id) });
+    { label: 'Add a note with an arrow', icon: 'note', fn: () => addWinNote(o.id) },
+    { label: 'New camera angle window', icon: 'cube', fn: () => (bl ? blNewCamWindow(o.id) : newCameraWindow(o.id)) },
+    bl ? { label: 'Windows for the objects', icon: 'dissect', sub: () => blPiecesItems(o) } : { label: 'Pieces: dissect, inside parts, arrange', icon: 'dissect', sub: () => piecesItems(o) },
+    { label: 'Describe the object for the AI…', icon: 'edit', fn: () => describeWin(o.id) });
+  if (!bl && blOnList().length) items.push({ label: 'Send this model to Blender', icon: 'upload', fn: () => blSendWin(o.id) });
   items.push({ sep: true });
   return items;
 }
@@ -205,7 +201,8 @@ function multiWinItems(wins) {
   const what = [n3d ? n3d + ' 3D window' + (n3d > 1 ? 's' : '') : '', nScr ? nScr + ' screen window' + (nScr > 1 ? 's' : '') : ''].filter(Boolean).join(' and ');
   const head = { label: what + ': changes apply to all', header: true };
   if (cur.ro) return [head];
-  return [head, ...mergeMenus(wins.map((o) => (o.t === 'm3d' ? w3MenuItems(o) : scrMenuItems(o))), wins.length), { sep: true }];
+  return [head, { label: 'Settings for all ' + wins.length + '… (spin, X-ray, what they show)', icon: 'cog', fn: () => winSettings(findObjEl(wins[0].id) || pointAnchor(innerWidth / 2, innerHeight / 3), wins.map((o) => o.id)) },
+    ...mergeMenus(wins.map((o) => (o.t === 'm3d' ? w3MenuItems(o) : scrMenuItems(o))).map((l) => l.filter((it) => it.icon !== 'cog')), wins.length), { sep: true }];
 }
 
 /* ---------- GIF encoder (median-cut palette + LZW) ---------- */

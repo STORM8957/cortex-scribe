@@ -1011,6 +1011,7 @@ function selMenuItems() {
   const wins = objs.filter((o) => o.t === 'm3d' || o.t === 'scr');
   const w3 = objs.length !== 1 ? (wins.length >= 2 ? multiWinItems(wins) : []) : objs[0].t === 'm3d' ? w3MenuItems(objs[0]) : objs[0].t === 'scr' ? scrMenuItems(objs[0]) : objs[0].t === 'paper' && !cur.ro ? [{ label: objDisplayName(objs[0]), header: true }, ...paperMenu(objs[0]).slice(1), { sep: true }] : [];
   if (cur.ro) return w3.concat([{ label: 'View only', header: true }]);
+  if (objs.length && objs.every((o) => o.t === 'm3d' || o.t === 'scr')) return w3.concat(winPageItems(objs));
   const items = [];
   if (styleKindOf(objs)) items.push({ label: 'Colours…', icon: 'palette', fn: () => openStyleFor(objs) });
   const tagged = objs.find((o) => o.tag), tg = objs.filter((o) => o.t !== 'conn' && o.t !== 'group');
@@ -1026,6 +1027,22 @@ function selMenuItems() {
   if (view.kind !== 'board') items.push({ label: 'In front of text', icon: 'wrap', fn: () => setWrap('front') }, { label: 'Behind text', icon: 'behind', fn: () => setWrap('back') });
   items.push({ sep: true }, { label: 'Save as a block…', icon: 'blocks', fn: saveBlockFromSel }, { label: 'Copy', icon: 'copy', fn: () => { if (copySel()) toast('Copied.'); } }, { label: 'Duplicate', icon: 'dup', fn: duplicateSel }, { label: 'Delete', icon: 'trash', danger: true, fn: deleteSel });
   return w3.concat(items);
+}
+/* the page items of windows: copy, duplicate, delete, and the rest under More (lock and pin are in ⚙ Settings) */
+function winPageItems(objs) {
+  const tagged = objs.find((o) => o.tag);
+  const more = () => {
+    const m = [{ label: 'Bring to front', icon: 'front', fn: () => arrange('front') }, { label: 'Bring forward', icon: 'fwd', fn: () => arrange('fwd') },
+      { label: 'Send backward', icon: 'bwd', fn: () => arrange('bwd') }, { label: 'Send to back', icon: 'back', fn: () => arrange('back') }];
+    if (view.kind !== 'board') m.push({ label: 'In front of text', icon: 'wrap', fn: () => setWrap('front') }, { label: 'Behind text', icon: 'behind', fn: () => setWrap('back') });
+    m.push({ sep: true }, { label: tagged ? 'Change the tag “' + tagged.tag + '”…' : 'Tag… (jump between things with the same tag)', icon: 'tag', fn: () => tagSelection() });
+    if (tagged) m.push({ label: 'Jump to the other “' + tagged.tag + '”', icon: 'tag', fn: () => tagJump(tagged.tag, { obj: tagged.id }, $('#objbar')) }, { label: 'Remove the tag', icon: 'close', fn: () => tagObjects(objs, null) });
+    if (objs.length >= 2) m.push({ sep: true }, ...groupMenuItems([]).filter((x) => !x.header));
+    m.push({ sep: true }, { label: 'Save as a block…', icon: 'blocks', fn: saveBlockFromSel });
+    return m;
+  };
+  return [{ label: 'More: order, tag, block', icon: 'dots', sub: more },
+    { label: 'Copy', icon: 'copy', fn: () => { if (copySel()) toast('Copied.'); } }, { label: 'Duplicate', icon: 'dup', fn: duplicateSel }, { label: 'Delete', icon: 'trash', danger: true, fn: deleteSel }];
 }
 function groupMenuItems(grps) {
   if (grps.length) {

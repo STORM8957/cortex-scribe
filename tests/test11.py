@@ -7,6 +7,9 @@ from playwright.async_api import async_playwright
 async def sub(pg, top, item):
     await pg.hover('.menu:not(.sub) button:has-text("%s")' % top); await pg.wait_for_timeout(350)
     await pg.click('.menu.sub button:has-text("%s")' % item)
+async def show(pg, what):        # ⚙ Settings → Shows → Live / Screenshot / Video / GIF (it was “Show in the window” in the menu)
+    await pg.click('.menu:not(.sub) button:has-text("Settings")'); await pg.wait_for_timeout(250)
+    await pg.click('.winset .chip:has-text("%s")' % what); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(150)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(); pg = await b.new_page(viewport={'width':1440,'height':900})
@@ -41,10 +44,10 @@ async def main():
         await pg.click('#toast button'); await pg.wait_for_timeout(600)
         vs = await pg.evaluate("(()=>{const v=document.querySelector('.obj-m3d video'); return {shown: !v.hidden, src: v.src.slice(0,5), loop: v.loop}})()")
         print('video shown:', vs)
-        await rclick(); await sub(pg, 'Show in the window', 'GIF'); await pg.wait_for_timeout(800)
+        await rclick(); await show(pg, 'GIF'); await pg.wait_for_timeout(800)
         gs = await pg.evaluate("(()=>{const i=document.querySelector('.obj-m3d img.w3-media'); return {shown: !i.hidden, w: i.naturalWidth, h: i.naturalHeight}})()")
         print('GIF shown:', gs)
-        await rclick(); await sub(pg, 'Show in the window', 'Video'); await pg.wait_for_timeout(300)
+        await rclick(); await show(pg, 'Video'); await pg.wait_for_timeout(300)
         await rclick(); await sub(pg, 'Recording', 'Repeat the video'); await pg.wait_for_timeout(300)
         print('repeat off:', await pg.evaluate("document.querySelector('.obj-m3d video').loop === false"))
         items = await rclick(); print('menu now:', [i for i in items if i][:14])
