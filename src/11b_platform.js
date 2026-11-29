@@ -299,18 +299,62 @@ const Downloads = {
   },
 };
 
-/* ---- Word link: the bridge on this computer (npm run word, scripts/word-bridge.mjs) ----
-   A WebSocket to wss://localhost:PORT/link. Works in the desktop app and the browser version; a page inside Claude
-   can't reach programs on the computer. The browser version (a file) also sends the code the bridge prints. */
+/* ---- Word link ----
+   The browser version: the bridge on this computer (npm run word, scripts/word-bridge.mjs), a WebSocket to
+   wss://localhost:PORT/link (a page opened from a file also sends the code the bridge prints).
+   The desktop app: the Word link is inside the app (src-tauri/src/wordrelay.rs): it serves the panel to Word and
+   passes the panels' messages here (the 'word-relay' event; answers with word_relay_send / word_relay_close), and the
+   linked documents are kept in this page by the same hub the bridge uses (WordHub, 48b_wordhub.js). If something
+   else already listens on the port (npm run word), the app connects to that instead, as before.
+   A page inside Claude can't reach programs on the computer. */
+let wordHub = null, wordLocalN = 0;
+function wordHubStart() {
+  if (wordHub) return wordHub;
+  const local = new Map();      // the app's own connections ('a1', …) → handlers
+  const copy = (m) => JSON.parse(JSON.stringify(m));
+  wordHub = WordHub.create({
+    send(id, msg) {
+      if (typeof id === 'string') { const h = local.get(id); if (h && h.message) setTimeout(() => h.message(copy(msg)), 0); }
+      else deskCall('word_relay_send', { id, data: JSON.stringify(msg) }).catch(() => {});
+    },
+    close(id) {
+      if (typeof id === 'string') { const h = local.get(id); if (h) { local.delete(id); wordHub.closed(id); if (h.close) setTimeout(() => h.close(true), 0); } }
+      else deskCall('word_relay_close', { id }).catch(() => {});
+    },
+    log: (...a) => console.log('Word link:', ...a),
+  });
+  wordHub.local = local;
+  Desk.event.listen('word-relay', (e) => {
+    const p = (e && e.payload) || {};
+    if (!(p.id > 0)) return;
+    if (p.kind === 'open') wordHub.open(p.id, 'panel');
+    else if (p.kind === 'msg') { let m; try { m = JSON.parse(p.data); } catch { return; } wordHub.message(p.id, m); }
+    else if (p.kind === 'close') wordHub.closed(p.id);
+  });
+  return wordHub;
+}
 const WordBridge = {
   get available() { return Platform.host !== 'claude'; },
   get needsCode() { return Platform.host === 'browser' && (location.protocol === 'file:' || location.origin === 'null'); },
   get port() { const p = +prefs.get('wordPort', 3456); return p > 0 && p < 65536 ? p : 3456; },
-  /* the desktop app starts the bridge itself (src-tauri: word_link_start) → { state, detail } or null elsewhere */
+  builtin: false,      // the desktop app's own Word link is running (set by ensure)
+  /* the desktop app starts its Word link itself (src-tauri: word_link_start) → { state: running | started | nocert |
+     failed, detail, mode: builtin | external } or null elsewhere */
   async ensure() {
     if (!Desk) return null;
-    try { return await deskCall('word_link_start', { port: this.port }); } catch (e) { return { state: 'failed', detail: String((e && e.message) || e) }; }
+    try {
+      const r = await deskCall('word_link_start', { port: this.port });
+      this.builtin = !!(r && r.mode === 'builtin' && (r.state === 'running' || r.state === 'started'));
+      if (this.builtin) wordHubStart();
+      return r;
+    } catch (e) { this.builtin = false; return { state: 'failed', detail: String((e && e.message) || e) }; }
   },
+  /* "Set up Word" in the desktop app: a certificate for https://localhost (Windows asks once whether to trust it) and
+     the Cortex Scribe button in Word → { ok, cert, button, detail }; setupStatus → { cert, button, os } */
+  get canSetup() { return !!Desk; },
+  setup() { return deskCall('word_setup'); },
+  setupStatus() { return deskCall('word_status'); },
+  removeButton() { return deskCall('word_remove'); },
   /* the desktop app can search the Word files on this computer (Documents, Desktop, Downloads, OneDrive) and open one
      in Word (src-tauri: word_find, word_open) */
   get canFind() { return !!Desk; },
@@ -318,6 +362,15 @@ const WordBridge = {
   async openDoc(path) { if (!Desk) throw new Error('only in the desktop app'); return deskCall('word_open', { path }); },
   /* handlers: { open(), message(obj), close(wasOpen) }; returns { send(obj), close() } */
   connect(handlers) {
+    if (Desk && this.builtin) {        // the desktop app's own Word link: straight to the hub in this page
+      const hub = wordHubStart(), id = 'a' + (++wordLocalN);
+      hub.local.set(id, handlers); hub.open(id, 'app');
+      setTimeout(() => { if (hub.local.has(id) && handlers.open) handlers.open(); }, 0);
+      return {
+        send(m) { if (hub.local.has(id)) hub.message(id, JSON.parse(JSON.stringify(m))); },
+        close() { if (hub.local.delete(id)) { hub.closed(id); if (handlers.close) setTimeout(() => handlers.close(true), 0); } },
+      };
+    }
     let ws, wasOpen = false;
     try { ws = new WebSocket('wss://localhost:' + this.port + '/link'); } catch { setTimeout(() => handlers.close && handlers.close(false), 0); return { send() {}, close() {} }; }
     ws.onopen = () => { wasOpen = true; if (handlers.open) handlers.open(); };

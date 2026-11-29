@@ -43,6 +43,7 @@
 46_brand.js
 47_sections.js
 48_wordsync.js
+48b_wordhub.js
 49_wordlink.js
 50_ai_edit.js
 51_pagesetup.js

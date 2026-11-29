@@ -7,7 +7,7 @@
   const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const okName = (n) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/.test(n || '');
   const listeners = {};
-  window.__desk = { calls: [], saved: null, closed: false, opened: null, emit: (name) => (listeners[name] || []).forEach((cb) => cb({ event: name, payload: null })) };
+  window.__desk = { calls: [], saved: null, closed: false, opened: null, emit: (name, payload) => (listeners[name] || []).forEach((cb) => cb({ event: name, payload: payload === undefined ? null : payload })) };
   window.__TAURI__ = {
     core: {
       invoke: async (cmd, args, opts) => {
@@ -27,6 +27,12 @@
           case 'plugin:opener|open_url': __desk.opened = args.url; return null;
           case 'open_pad_window': if (!okName(args.code)) throw 'bad name'; __desk.padWindow = args.code; return null;
           case 'word_link_start': (__desk.wordStarts = __desk.wordStarts || []).push(args.port); return __desk.wordReply || { state: 'running', detail: '' };
+          // the Word link inside the app (wordrelay.rs): what the page sends to a Word panel, and Set up Word
+          case 'word_relay_send': (__desk.relaySent = __desk.relaySent || []).push({ id: args.id, msg: JSON.parse(args.data) }); return true;
+          case 'word_relay_close': (__desk.relayClosed = __desk.relayClosed || []).push(args.id); return null;
+          case 'word_setup': (__desk.setups = __desk.setups || 0, __desk.setups++); if (__desk.setupReply && __desk.setupReply.ok) __desk.wordReply = { state: 'started', detail: 'Set up Word', mode: 'builtin' }; return __desk.setupReply || { ok: false, detail: 'no reply set' };
+          case 'word_status': return __desk.wordStatus || { cert: false, button: false, os: 'windows' };
+          case 'word_remove': __desk.removed = true; return null;
           case 'word_find': (__desk.wordFinds = __desk.wordFinds || []).push(args.query); return (__desk.wordFind || []).filter((d) => !args.query || d.name.toLowerCase().includes(String(args.query).toLowerCase()));
           case 'word_open': (__desk.wordOpened = __desk.wordOpened || []).push(args.path); return null;
           case 'pad_link_start': (__desk.padStarts = __desk.padStarts || []).push(args.port); return __desk.padReply || { state: 'running', detail: '' };

@@ -12,6 +12,7 @@
 //! (Ollama, LM Studio) answer without having to allow web pages (CORS).
 
 pub mod padrelay;
+pub mod wordrelay;
 
 use std::{
     fs,
@@ -181,73 +182,97 @@ async fn open_pad_window(app: AppHandle, code: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// The Word link's bridge (scripts/word-bridge.mjs, run with Node.js), started by the app so nobody has to run
-/// `npm run word` by hand. Works in builds made from the source folder (npm run app): the script is looked up
-/// where the app was built from. It runs without a window, writes to Documents/Inkling/word-link.log, and is
-/// stopped when the app closes (only if the app started it).
-struct WordBridge(std::sync::Mutex<Option<std::process::Child>>);
-
+/// What word_link_start and pad_link_start answer: { state: running | started | nocert | failed, detail, mode? }
 #[derive(Serialize)]
 struct BridgeState {
     state: String,
     detail: String,
+    /// "builtin": the Word link inside the app (wordrelay.rs; the page keeps the documents); "external": another
+    /// program (npm run word) already listens on the port, so the page connects to it as before
+    #[serde(skip_serializing_if = "String::is_empty")]
+    mode: String,
 }
 
 fn port_open(port: u16) -> bool {
     std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(300)).is_ok()
 }
 
-/// Starts a Node.js helper from the source folder's scripts/ without a window, logging to Documents/Inkling/<log>.
-/// "running" (already there), "started", "missing" (no script: an installed app), "no-node" or "failed" (detail = what it said).
-fn start_helper(app: &AppHandle, slot: &std::sync::Mutex<Option<std::process::Child>>, script: &str, log_name: &str, port: u16, port_env: &str, missing: &str) -> Result<BridgeState, String> {
-    let done = |s: &str, d: String| Ok(BridgeState { state: s.into(), detail: d });
-    if port_open(port) {
-        return done("running", String::new());
-    }
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let script = repo.join("scripts").join(script);
-    if !script.exists() {
-        return done("missing", missing.into());
-    }
-    let log = root(app).ok().map(|r| r.join(log_name));
-    let mut cmd = std::process::Command::new("node");
-    cmd.arg(&script).current_dir(&repo).env(port_env, port.to_string());
-    if let Some(l) = &log {
-        if let Ok(f) = fs::File::create(l) {
-            if let Ok(f2) = f.try_clone() {
-                cmd.stdout(f).stderr(f2);
-            }
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no black console window
-    }
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => return done("no-node", format!("Node.js couldn't be started ({e}). Is Node.js installed?")),
-    };
-    // it stops right away if something is missing (like the certificate): wait up to 3 seconds for it to listen
-    for _ in 0..30 {
-        if port_open(port) || matches!(child.try_wait(), Ok(Some(_))) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    if let Ok(Some(_)) = child.try_wait() {
-        let said = log.and_then(|l| fs::read_to_string(l).ok()).unwrap_or_default();
-        return done("failed", said.trim().to_string());
-    }
-    if let Some(mut old) = slot.lock().map_err(|e| e.to_string())?.replace(child) {
-        let _ = old.kill();
-    }
-    done("started", String::new())
-}
 
 #[tauri::command]
-async fn word_link_start(app: AppHandle, state: tauri::State<'_, WordBridge>, port: Option<u16>) -> Result<BridgeState, String> {
-    start_helper(&app, &state.0, "word-bridge.mjs", "word-link.log", port.unwrap_or(3456), "CS_WORD_PORT", "The Word link isn't in the installed app yet: it needs the Cortex Scribe folder (npm run word).")
+async fn word_link_start(app: AppHandle, state: tauri::State<'_, WordRelayState>, port: Option<u16>) -> Result<BridgeState, String> {
+    let port = port.unwrap_or(3456);
+    let reply = |s: &str, d: String, m: &str| Ok(BridgeState { state: s.into(), detail: d, mode: m.into() });
+    let mut slot = state.0.lock().map_err(|e| e.to_string())?;
+    if let Some(r) = slot.as_ref() {
+        return reply("running", r.cert_from.clone(), "builtin");
+    }
+    if port_open(port) {
+        return reply("running", String::new(), "external"); // npm run word is running: the page connects to it
+    }
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let (identity, from) = match wordrelay::identity(&home) {
+        Ok(x) => x,
+        Err(e) if e == "nocert" => return reply("nocert", "Press Set up Word first (once).".into(), "builtin"),
+        Err(e) => return reply("failed", e, "builtin"),
+    };
+    let h = app.clone();
+    let on_event = std::sync::Arc::new(move |e: wordrelay::Event| {
+        let v = match e {
+            wordrelay::Event::Open { id, origin } => serde_json::json!({ "id": id, "kind": "open", "origin": origin }),
+            wordrelay::Event::Text { id, text } => serde_json::json!({ "id": id, "kind": "msg", "data": text }),
+            wordrelay::Event::Close { id } => serde_json::json!({ "id": id, "kind": "close" }),
+        };
+        let _ = h.emit("word-relay", v);
+    });
+    match wordrelay::start(port, identity, from.clone(), on_event) {
+        Ok(r) => {
+            *slot = Some(r);
+            reply("started", from, "builtin")
+        }
+        Err(e) => reply("failed", e, "builtin"),
+    }
+}
+
+/// The Word link inside the app (wordrelay.rs): started by word_link_start, runs until the app closes.
+struct WordRelayState(std::sync::Mutex<Option<std::sync::Arc<wordrelay::Relay>>>);
+
+/// A message from the page to one Word panel (or closing that panel's connection).
+#[tauri::command]
+fn word_relay_send(state: tauri::State<'_, WordRelayState>, id: u64, data: String) -> bool {
+    state.0.lock().ok().and_then(|r| r.as_ref().map(|r| r.send(id, data))).unwrap_or(false)
+}
+#[tauri::command]
+fn word_relay_close(state: tauri::State<'_, WordRelayState>, id: u64) {
+    if let Ok(r) = state.0.lock() {
+        if let Some(r) = r.as_ref() {
+            r.close(id);
+        }
+    }
+}
+
+/// "Set up Word": a certificate for https://localhost (Windows asks once whether to trust it) and the Cortex Scribe
+/// button in Word (wordrelay::setup). Word has to be restarted afterwards.
+#[tauri::command]
+async fn word_setup(app: AppHandle) -> Result<wordrelay::Setup, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    Ok(tauri::async_runtime::spawn_blocking(move || wordrelay::setup(&home)).await.map_err(|e| e.to_string())?)
+}
+#[derive(Serialize)]
+struct WordSetupStatus {
+    cert: bool,
+    button: bool,
+    os: String,
+}
+#[tauri::command]
+fn word_status(app: AppHandle) -> Result<WordSetupStatus, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let (cert, button) = wordrelay::status(&home);
+    Ok(WordSetupStatus { cert, button, os: std::env::consts::OS.into() })
+}
+#[tauri::command]
+fn word_remove(app: AppHandle) -> Result<(), String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    wordrelay::remove(&home)
 }
 
 /// The pad relay (padrelay.rs, inside the app: nothing else to install): a phone or tablet on the same Wi-Fi
@@ -258,7 +283,7 @@ static PAD_RELAY_ON: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
 #[tauri::command]
 async fn pad_link_start(app: AppHandle, port: Option<u16>) -> Result<BridgeState, String> {
     let port = port.unwrap_or(3457);
-    let done = |s: &str, d: String| Ok(BridgeState { state: s.into(), detail: d });
+    let done = |s: &str, d: String| Ok(BridgeState { state: s.into(), detail: d, mode: String::new() });
     if PAD_RELAY_ON.get() == Some(&port) || port_open(port) {
         return done("running", String::new());
     }
@@ -370,16 +395,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_http::init())
         .manage(Closing(AtomicBool::new(false)))
-        .manage(WordBridge(std::sync::Mutex::new(None)))
+        .manage(WordRelayState(std::sync::Mutex::new(None)))
         .manage(PadRelay(std::sync::Mutex::new(None)))
         .on_window_event(|window, event| {
             if let (WindowEvent::Destroyed, "main") = (event, window.label()) {
                 // the app is closing: stop the Word link and the pad relay if the app started them
-                if let Ok(mut b) = window.state::<WordBridge>().0.lock() {
-                    if let Some(mut c) = b.take() {
-                        let _ = c.kill();
-                    }
-                }
                 if let Ok(mut b) = window.state::<PadRelay>().0.lock() {
                     if let Some(mut c) = b.take() {
                         let _ = c.kill();
@@ -401,7 +421,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            store_info, store_get, store_set, store_del, file_put, file_get, file_del, save_as, close_now, open_pad_window, word_link_start, pad_link_start, word_find, word_open
+            store_info, store_get, store_set, store_del, file_put, file_get, file_del, save_as, close_now, open_pad_window, word_link_start, word_relay_send, word_relay_close, word_setup, word_status, word_remove, pad_link_start, word_find, word_open
         ])
         .run(tauri::generate_context!())
         .expect("error while running Cortex Scribe");

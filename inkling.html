@@ -520,6 +520,10 @@ button.sx-more:hover{color:var(--ink);background:var(--line-soft)}
 .flow table.wtable[data-wts]{table-layout:fixed;max-width:100%;margin:0;font-size:1em}
 .flow table.wtable[data-wts] td{min-width:0;padding:0 5.4pt;border:.5pt solid #000;line-height:1.2}
 .wl-said{white-space:pre-wrap;font:12px ui-monospace,Consolas,monospace;background:var(--line-soft);border-radius:8px;padding:8px;margin:0;max-height:120px;overflow:auto}
+ul.wl-setup{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:4px}
+ul.wl-setup li.ok{color:var(--ink);font-weight:600}
+ul.wl-setup li.ok::first-letter{color:#2f9e44}
+ul.wl-setup li.no{color:var(--muted)}
 .flow p.wlock{border:1.5px dashed var(--muted);border-radius:8px;padding:6px 10px;margin:6px 0;color:var(--muted);font-size:.88em;background:color-mix(in srgb,var(--line-soft) 60%,transparent);user-select:none;cursor:default;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* AI editor (50_ai_edit.js) */
@@ -2490,18 +2494,62 @@ const Downloads = {
   },
 };
 
-/* ---- Word link: the bridge on this computer (npm run word, scripts/word-bridge.mjs) ----
-   A WebSocket to wss://localhost:PORT/link. Works in the desktop app and the browser version; a page inside Claude
-   can't reach programs on the computer. The browser version (a file) also sends the code the bridge prints. */
+/* ---- Word link ----
+   The browser version: the bridge on this computer (npm run word, scripts/word-bridge.mjs), a WebSocket to
+   wss://localhost:PORT/link (a page opened from a file also sends the code the bridge prints).
+   The desktop app: the Word link is inside the app (src-tauri/src/wordrelay.rs): it serves the panel to Word and
+   passes the panels' messages here (the 'word-relay' event; answers with word_relay_send / word_relay_close), and the
+   linked documents are kept in this page by the same hub the bridge uses (WordHub, 48b_wordhub.js). If something
+   else already listens on the port (npm run word), the app connects to that instead, as before.
+   A page inside Claude can't reach programs on the computer. */
+let wordHub = null, wordLocalN = 0;
+function wordHubStart() {
+  if (wordHub) return wordHub;
+  const local = new Map();      // the app's own connections ('a1', …) → handlers
+  const copy = (m) => JSON.parse(JSON.stringify(m));
+  wordHub = WordHub.create({
+    send(id, msg) {
+      if (typeof id === 'string') { const h = local.get(id); if (h && h.message) setTimeout(() => h.message(copy(msg)), 0); }
+      else deskCall('word_relay_send', { id, data: JSON.stringify(msg) }).catch(() => {});
+    },
+    close(id) {
+      if (typeof id === 'string') { const h = local.get(id); if (h) { local.delete(id); wordHub.closed(id); if (h.close) setTimeout(() => h.close(true), 0); } }
+      else deskCall('word_relay_close', { id }).catch(() => {});
+    },
+    log: (...a) => console.log('Word link:', ...a),
+  });
+  wordHub.local = local;
+  Desk.event.listen('word-relay', (e) => {
+    const p = (e && e.payload) || {};
+    if (!(p.id > 0)) return;
+    if (p.kind === 'open') wordHub.open(p.id, 'panel');
+    else if (p.kind === 'msg') { let m; try { m = JSON.parse(p.data); } catch { return; } wordHub.message(p.id, m); }
+    else if (p.kind === 'close') wordHub.closed(p.id);
+  });
+  return wordHub;
+}
 const WordBridge = {
   get available() { return Platform.host !== 'claude'; },
   get needsCode() { return Platform.host === 'browser' && (location.protocol === 'file:' || location.origin === 'null'); },
   get port() { const p = +prefs.get('wordPort', 3456); return p > 0 && p < 65536 ? p : 3456; },
-  /* the desktop app starts the bridge itself (src-tauri: word_link_start) → { state, detail } or null elsewhere */
+  builtin: false,      // the desktop app's own Word link is running (set by ensure)
+  /* the desktop app starts its Word link itself (src-tauri: word_link_start) → { state: running | started | nocert |
+     failed, detail, mode: builtin | external } or null elsewhere */
   async ensure() {
     if (!Desk) return null;
-    try { return await deskCall('word_link_start', { port: this.port }); } catch (e) { return { state: 'failed', detail: String((e && e.message) || e) }; }
+    try {
+      const r = await deskCall('word_link_start', { port: this.port });
+      this.builtin = !!(r && r.mode === 'builtin' && (r.state === 'running' || r.state === 'started'));
+      if (this.builtin) wordHubStart();
+      return r;
+    } catch (e) { this.builtin = false; return { state: 'failed', detail: String((e && e.message) || e) }; }
   },
+  /* "Set up Word" in the desktop app: a certificate for https://localhost (Windows asks once whether to trust it) and
+     the Cortex Scribe button in Word → { ok, cert, button, detail }; setupStatus → { cert, button, os } */
+  get canSetup() { return !!Desk; },
+  setup() { return deskCall('word_setup'); },
+  setupStatus() { return deskCall('word_status'); },
+  removeButton() { return deskCall('word_remove'); },
   /* the desktop app can search the Word files on this computer (Documents, Desktop, Downloads, OneDrive) and open one
      in Word (src-tauri: word_find, word_open) */
   get canFind() { return !!Desk; },
@@ -2509,6 +2557,15 @@ const WordBridge = {
   async openDoc(path) { if (!Desk) throw new Error('only in the desktop app'); return deskCall('word_open', { path }); },
   /* handlers: { open(), message(obj), close(wasOpen) }; returns { send(obj), close() } */
   connect(handlers) {
+    if (Desk && this.builtin) {        // the desktop app's own Word link: straight to the hub in this page
+      const hub = wordHubStart(), id = 'a' + (++wordLocalN);
+      hub.local.set(id, handlers); hub.open(id, 'app');
+      setTimeout(() => { if (hub.local.has(id) && handlers.open) handlers.open(); }, 0);
+      return {
+        send(m) { if (hub.local.has(id)) hub.message(id, JSON.parse(JSON.stringify(m))); },
+        close() { if (hub.local.delete(id)) { hub.closed(id); if (handlers.close) setTimeout(() => handlers.close(true), 0); } },
+      };
+    }
     let ws, wasOpen = false;
     try { ws = new WebSocket('wss://localhost:' + this.port + '/link'); } catch { setTimeout(() => handlers.close && handlers.close(false), 0); return { send() {}, close() {} }; }
     ws.onopen = () => { wasOpen = true; if (handlers.open) handlers.open(); };
@@ -13933,6 +13990,109 @@ const WordSync = (() => {
   }
   return { KINDS, LOCKS, norm, key, shape, same, lcs, hunks, merge3, makeClient, clean, cleanCell, words, fmt, fmtGet, perWord, runsOf, mainOf, relMain, splitLines, joinLines };
 })();
+/* ================= Word link: the hub (no DOM, no Node) =================
+   Keeps the linked documents and passes the changes between the Word panels and the app. The same file runs in two
+   places: the bridge for the browser version (scripts/word-bridge.mjs, Node.js) and the desktop app's page (the app's
+   built-in Word link, src-tauri/src/wordrelay.rs, only carries the messages; 11b_platform.js connects them here).
+   Connections are numbers the transport gives: hub.open(id, kind) with kind 'panel' (a Word panel), 'app' (the app)
+   or 'file' (the browser version, which says the code), hub.message(id, msg), hub.closed(id). The hub answers through
+   send(id, msg) and close(id). Per document (key = its path or name): { doc, ver, hist (ver → doc), wordBase }. A
+   push is merged with WordSync.merge3 (the side that pushed wins a clash), counted up and sent to both sides. */
+const WordHub = (() => {
+  function create(o) {
+    const { send, close } = o, log = o.log || (() => {}), code = () => (typeof o.code === 'function' ? o.code() : o.code);
+    const docs = new Map(), words = new Map(), apps = new Set(), conns = new Map();
+    function status() {
+      const list = [...words.values()].map((w) => ({ connected: true, key: w.key, name: w.name, url: w.url, font: w.font || null }));
+      const linked = [...apps].filter((a) => a.key).map((a) => ({ key: a.key, page: a.page || '' }));
+      const msg = { type: 'status', words: list, word: list[list.length - 1] || { connected: false }, apps: linked };
+      for (const w of words.values()) send(w.id, msg);
+      for (const a of apps) send(a.id, msg);
+    }
+    function remember(st, doc) {
+      st.ver++; st.doc = doc; st.hist.set(st.ver, doc);
+      if (st.hist.size > 300) st.hist.delete(st.hist.keys().next().value);
+    }
+    function broadcast(key, st, by) {
+      const msg = { type: 'doc', key, ver: st.ver, doc: st.doc, by: by || '' };
+      const w = words.get(key);
+      if (w) { send(w.id, msg); st.wordBase = st.doc; }
+      for (const a of apps) if (a.key === key) send(a.id, msg);
+    }
+    function handle(c, m) {
+      const id = c.id;
+      if (m.type === 'hello') {
+        if (m.role === 'word') {
+          if (c.kind !== 'panel') return send(id, { type: 'error', why: 'origin' });
+          const key = String(m.url || m.name || 'unsaved').slice(0, 500);
+          const old = words.get(key);   // the same document in another Word window: the newer window takes over
+          if (old && old.id !== id) { send(old.id, { type: 'error', why: 'same-doc' }); close(old.id); }
+          const doc = WordSync.norm(m.doc);
+          const font = m.font && typeof m.font.name === 'string' && m.font.size > 0 && m.font.size < 100 ? WordSync.mainOf(m.font) : null;   // { name, size, color }
+          c.me = { id, key, name: String(m.name || 'Document').slice(0, 200), url: String(m.url || '').slice(0, 500), font, role: 'word' };
+          words.set(key, c.me);
+          let st = docs.get(key);
+          if (!st) { st = { ver: 0, doc: [], hist: new Map(), wordBase: null }; docs.set(key, st); remember(st, doc); }
+          else {   // Word comes back: keep what the app changed meanwhile and what was changed in Word itself
+            const r = WordSync.merge3(st.wordBase || st.doc, doc, st.doc, 'mine');
+            remember(st, r.doc);
+          }
+          log('Word connected:', c.me.name, '(' + doc.length + ' parts)');
+          broadcast(key, st, '');
+          status();
+        } else {
+          if (c.kind === 'panel') return send(id, { type: 'error', why: 'origin' });
+          if (c.kind === 'file' && String(m.code || '') !== String(code() || '')) { send(id, { type: 'error', why: 'code' }); return close(id); }
+          c.me = { id, key: m.key ? String(m.key).slice(0, 500) : null, page: String(m.page || '').slice(0, 200), role: 'app' };
+          apps.add(c.me);
+          log('Cortex Scribe connected' + (c.me.key ? ' (page “' + c.me.page + '”)' : ''));
+          send(id, { type: 'welcome' });
+          status();
+          const st = c.me.key && docs.get(c.me.key);
+          if (st) send(id, { type: 'doc', key: c.me.key, ver: st.ver, doc: st.doc, by: '' });
+        }
+        return;
+      }
+      const me = c.me;
+      if (!me) return;
+      if (m.type === 'link' && me.role === 'app') {      // the app opened (or left) a linked page
+        me.key = m.key ? String(m.key).slice(0, 500) : null; me.page = String(m.page || '').slice(0, 200);
+        status();
+        const st = me.key && docs.get(me.key);
+        if (st) send(id, { type: 'doc', key: me.key, ver: st.ver, doc: st.doc, by: '' });
+        return;
+      }
+      if (m.type === 'push') {
+        const key = me.key;
+        const st = key && docs.get(key);
+        if (!st) return send(id, { type: 'error', why: 'nodoc' });
+        const base = st.hist.get(m.base) || st.doc;
+        const r = WordSync.merge3(base, m.doc, st.doc, 'mine');   // the side that pushed is the one typing: it wins a clash
+        if (WordSync.same(r.doc, st.doc)) { send(id, { type: 'doc', key, ver: st.ver, doc: st.doc, by: m.by || '' }); return; }
+        remember(st, r.doc);
+        log((me.role === 'word' ? 'Word' : 'Cortex Scribe') + ' changed “' + ((words.get(key) || {}).name || key) + '”' + (r.conflicts ? ' (same paragraph changed on both sides: kept the newer one)' : ''));
+        broadcast(key, st, m.by);
+        if (me.role === 'word' || r.conflicts) status();
+      }
+    }
+    return {
+      open(id, kind) { conns.set(id, { id, kind, me: null }); },
+      message(id, m) {
+        const c = conns.get(id); if (!c || !m || typeof m !== 'object') return;
+        try { handle(c, m); } catch (e) { log('Problem with a message (the link keeps running):', (e && e.stack) || e); send(id, { type: 'error', why: 'internal' }); }
+      },
+      closed(id) {
+        const c = conns.get(id); if (!c) return;
+        conns.delete(id);
+        const me = c.me;
+        if (me && me.role === 'word' && words.get(me.key) === me) { words.delete(me.key); log('Word closed the link for', me.name); status(); }
+        if (me && me.role === 'app') { apps.delete(me); status(); }
+      },
+      get words() { return [...words.values()].map((w) => ({ key: w.key, name: w.name, url: w.url })); },
+    };
+  }
+  return { create };
+})();
 /* ================= Word link (the app side) =================
    An A4 page can be linked with a Word document. The bridge on this computer (npm run word, scripts/word-bridge.mjs)
    connects the page with the Cortex Scribe panel in Word (word-addin/); 48_wordsync.js merges the changes. Text,
@@ -14609,8 +14769,10 @@ function wlHelp() {
   modal({ title: 'Word link: how to set it up', wide: true, body: [
     h('p', null, 'The Word link keeps a Word document and an A4 page here the same while you write in either. It runs on your computer: in the desktop app and in the browser version (not inside Claude).'),
     h('ol', { class: 'wl-steps' },
-      h('li', null, h('b', null, 'Once: '), 'open a terminal in the Cortex Scribe folder and run ', code('npm install'), ' then ', code('npm run word:setup'), '. Windows asks once whether to trust a certificate for “localhost”: choose Yes. Then close Word completely and open it again.'),
-      h('li', null, h('b', null, 'Each time: '), Platform.desktop ? 'nothing to do: the desktop app starts the link by itself (open Cortex Scribe before Word, or press Retry in Word).' : ['run ', code('npm run word'), ' and leave that window open. (The desktop app does this by itself.)']),
+      Platform.desktop
+        ? h('li', null, h('b', null, 'Once: '), 'sidebar → Word link → ', h('b', null, 'Set up Word'), '. Windows asks once whether to install a certificate for “localhost”: choose Yes. Then close Word completely and open it again.')
+        : h('li', null, h('b', null, 'Once: '), 'open a terminal in the Cortex Scribe folder and run ', code('npm install'), ' then ', code('npm run word:setup'), '. Windows asks once whether to trust a certificate for “localhost”: choose Yes. Then close Word completely and open it again.'),
+      h('li', null, h('b', null, 'Each time: '), Platform.desktop ? 'nothing to do: the link runs inside Cortex Scribe (open Cortex Scribe before Word, or press Retry in Word’s panel).' : ['run ', code('npm run word'), ' and leave that window open. (The desktop app has the link built in.)']),
       h('li', null, h('b', null, 'In Word: '), 'Home tab → ', h('b', null, 'Cortex Scribe'), '. A panel opens and connects.'),
       h('li', null, h('b', null, 'Here: '), 'Home → Word link → ', h('b', null, 'Open it here'), '. The document appears as an A4 page.')),
     h('p', { class: 'hint' }, 'The browser version (inkling.html) asks once for the code shown in the Word link window. Pictures and tables stay exactly as they are in Word and show here as boxes; drawings, boxes and notes you add here never change the Word file.'),
@@ -14644,8 +14806,8 @@ function renderWordSection() {
     '<li>Pictures stay as they are in Word (shown here as boxes)</li><li>Your drawings, boxes and notes stay here and never change the Word file</li></ul>' +
     '<div class="sx-row"><button class="sx-btn small" data-act="wlhelp">How to set it up</button></div></section>';
   secView.innerHTML = '<div class="sx sx-wordsec"><div class="sx-top"><div class="sx-hello"><h1>Word link</h1><p>An A4 page here and a Word document stay the same while you write in either.</p></div></div>' +
-    '<div class="sx-grid wordsec">' + wordCardHtml() + find + how + '</div></div>';
-  wlWireCode(secView); setTimeout(() => wlConnect(), 0);
+    '<div class="sx-grid wordsec">' + wordCardHtml() + (WordBridge.canSetup ? '<section class="sx-card sx-wsetup" id="sxWordSetup"></section>' : '') + find + how + '</div></div>';
+  wlWireCode(secView); setTimeout(() => wlConnect(Platform.desktop), 0); wlSetupCard();      // the desktop app checks right away (then Set up Word shows if needed)
   const fi = secView.querySelector('#wlFind');
   if (fi) { let t = 0; fi.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => wlFindShow(fi.value), 250); }); wlFindShow(''); }
 }
@@ -14683,7 +14845,8 @@ function wordCardHtml() {
   if (!WordBridge.available) body = '<p class="muted">Keep a Word document and a page here the same while you write in either. Works in the desktop app and the browser version on your computer.</p><div class="sx-row">' + help + '</div>';
   else if (WL.state === 'code') body = '<p class="muted">Type the code shown in the Word link window (the one started with <code>npm run word</code>).</p>' + (WL.err ? '<p class="wl-err">' + sxEsc(WL.err) + '</p>' : '') + '<div class="sx-row"><input class="wl-codein" id="wlCode" inputmode="numeric" maxlength="6" placeholder="123456" aria-label="Code from the Word link window"><button class="sx-btn small primary" data-act="wlcode">Connect</button>' + help + '</div>';
   else if (WL.state === 'connecting') body = '<p class="muted">Connecting to the Word link on this computer…</p>';
-  else if (WL.state === 'nobridge' && Platform.desktop && WL.bridge && WL.bridge.state === 'missing') body = '<p class="muted">The Word link isn’t in the installed app yet: it comes in a later version. Until then it works when Cortex Scribe runs from its folder (<code>npm run app</code>).</p><div class="sx-row">' + help + '</div>';
+  else if (WL.settingUp) body = '<p class="muted"><span class="spinner"></span> Setting up Word… If Windows asks whether to install a certificate for “localhost”, choose <b>Yes</b>.</p>';
+  else if (WL.state === 'nobridge' && Platform.desktop && WL.bridge && WL.bridge.state === 'nocert') body = '<p class="muted">One step first: <b>Set up Word</b>. It makes a safe certificate for the link (Windows asks once whether to trust it: choose <b>Yes</b>) and adds the Cortex Scribe button to Word.</p>' + (WL.setupMsg ? '<p class="wl-err">' + sxEsc(WL.setupMsg) + '</p>' : '') + '<div class="sx-row"><button class="sx-btn small primary" data-act="wlsetup">Set up Word</button>' + help + '</div>';
   else if (WL.state === 'nobridge' && Platform.desktop && WL.bridge && WL.bridge.detail) body = '<p class="muted">The Word link couldn’t start:</p><pre class="wl-said">' + sxEsc(WL.bridge.detail.slice(-400)) + '</pre><div class="sx-row"><button class="sx-btn small primary" data-act="wlconnect">Try again</button>' + help + '</div>';
   else if (WL.state === 'nobridge') body = '<p class="muted">The Word link isn’t running on this computer. Start it with <code>npm run word</code>, then try again.</p><div class="sx-row"><button class="sx-btn small primary" data-act="wlconnect">Try again</button>' + help + '</div>';
   else if (WL.state !== 'on') body = '<p class="muted">Link a Word document with an A4 page: what you write in one shows up in the other. Your drawings and notes stay here.</p><div class="sx-row"><button class="sx-btn small primary" data-act="wlconnect">Connect</button>' + help + '</div>';
@@ -14737,7 +14900,47 @@ Object.assign(SEC_ACTS, {
   wlopen: (key) => wlOpenHere(key),
   wlopenfile: (i) => wlOpenFile(i),
   wlhelp: () => wlHelp(),
+  wlsetup: () => wlSetup(),
+  wlunsetup: () => wlRemoveButton(),
 });
+/* ---- Set up Word (desktop app): a certificate for https://localhost and the Cortex Scribe button in Word ---- */
+async function wlSetup() {
+  if (!WordBridge.canSetup || WL.settingUp) return;
+  WL.settingUp = true; WL.setupMsg = ''; wlRefresh(); wlSetupCard();
+  let r;
+  try { r = await WordBridge.setup(); } catch (e) { r = { ok: false, detail: String((e && e.message) || e) }; }
+  WL.settingUp = false;
+  if (r && r.ok) {
+    prefs.set('wordUsed', true);
+    modal({ title: 'Word is set up', body: [h('p', null, 'Close Word completely (every Word window) and open it again. Then, on Word’s Home tab, press ', h('b', null, 'Cortex Scribe'), ': a panel opens and connects to this app by itself.'),
+      h('p', { class: 'hint' }, 'Keep Cortex Scribe open while you use Word: the link runs inside it. Next time the panel opens by itself with documents you linked.')], actions: [{ label: 'OK', kind: 'primary' }] });
+    WL.tries = 0; WL.state = 'off';
+    if (!WL.conn) wlConnect(true);
+  } else WL.setupMsg = (r && r.detail) || 'Set up didn’t finish. Try again.';
+  wlRefresh(); wlSetupCard();
+}
+async function wlRemoveButton() {
+  if (!WordBridge.canSetup) return;
+  if (!(await confirmModal('Take the Cortex Scribe button out of Word?', 'Linked pages stay as they are. You can set Word up again any time.', 'Remove'))) return;
+  try { await WordBridge.removeButton(); toast('The Cortex Scribe button is gone from Word (after Word is restarted).'); } catch (e) { toast('Couldn’t remove it: ' + ((e && e.message) || e)); }
+  wlSetupCard();
+}
+/* the Word link screen's card about the setup: what is done, Set up Word, take the button out again */
+async function wlSetupCard() {
+  const box = secOpen === 'word' && secView.querySelector('#sxWordSetup'); if (!box || !WordBridge.canSetup) return;
+  let st = null; try { st = await WordBridge.setupStatus(); } catch {}
+  if (!box.isConnected) return;
+  const tick = (on, t) => '<li class="' + (on ? 'ok' : 'no') + '">' + (on ? '✓ ' : '○ ') + t + '</li>';
+  const linux = st && st.os === 'linux';
+  box.innerHTML = '<h3>' + sxIc('cog', 'violet') + 'Word setup</h3>' +
+    (linux ? '<p class="muted">Word for the desktop isn’t available on Linux. In Word on the web: Insert → Add-ins → Upload My Add-in → the file <code>word-addin/manifest.xml</code>.</p>'
+      : '<ul class="wl-setup">' + tick(st && st.cert, 'A safe certificate for the link') + tick(st && st.button, 'The Cortex Scribe button in Word') + '</ul>' +
+        (WL.settingUp ? '<p class="muted"><span class="spinner"></span> Setting up…</p>' : '') + (WL.setupMsg ? '<p class="wl-err">' + sxEsc(WL.setupMsg) + '</p>' : '') +
+        '<div class="sx-row"><button class="sx-btn small' + (st && st.cert && st.button ? '' : ' primary') + '" data-act="wlsetup"' + (WL.settingUp ? ' disabled' : '') + '>' + (st && st.cert && st.button ? 'Set up again' : 'Set up Word') + '</button>' +
+        (st && st.button ? '<button class="sx-btn small" data-act="wlunsetup">Take the button out of Word</button>' : '') + '</div>' +
+        '<p class="muted small">After setting up, close Word completely and open it again. Keep Cortex Scribe open while you use Word: the link runs inside it.</p>');
+  wireSecView(box);
+}
 /* ================= AI editor: the chat can change the open page =================
    With “Can edit the page” on (Chat tab), a message goes to the connected AI with the open page as numbered parts:
    paragraphs, headings and list items (b1, b2 …), table cells (b4.r0.c1), note boxes, text boxes, sticky notes and
