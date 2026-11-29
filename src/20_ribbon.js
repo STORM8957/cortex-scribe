@@ -139,12 +139,17 @@ const saveMagic = () => prefs.set('magic', magic);
 
 /* ================= ribbon ================= */
 let rtab = prefs.get('rtab', 'home');
-const RTABS = [['home', 'Home', null], ['insert', 'Insert', null], ['draw', 'Draw', 'pen'], ['magic', 'Magic box', 'magic'], ['fact', 'Fact check', 'shield'], ['view', 'View', null]];
+const RTABS = [['home', 'Home', null], ['insert', 'Insert', null], ['draw', 'Draw', 'pen'], ['magic', 'Magic box', 'magic'], ['fact', 'Fact check', 'shield'], ['blender', 'Blender', 'cube'], ['view', 'View', null]];
 function buildRibbonTabs() {
   const t = $('#rtabs'); t.textContent = '';
   for (const [k, l, ic] of RTABS) {
     t.append(h('button', { class: 'rtab' + (k === 'magic' ? ' magic-tab' : k === 'fact' ? ' fact-tab' : ''), role: 'tab', 'aria-selected': String(k === rtab), onclick: () => { rtab = k; prefs.set('rtab', k); buildRibbonTabs(); renderRibbon(); if (k === 'fact') openPanel('fact'); } }, ic ? svg(ic) : null, l));
   }
+  // Undo / Redo always here at the end of the tab row, so they are reachable from every tab (not only Home)
+  if (!cur || cur.ro) return;
+  t.append(h('div', { class: 'rtab-undo' },
+    h('button', { class: 'tb', id: 'tabUndo', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onmousedown: (e) => e.preventDefault(), onclick: () => doUndo(false) }, svg('undo')),
+    h('button', { class: 'tb', id: 'tabRedo', title: 'Redo (Ctrl+Y)', 'aria-label': 'Redo', onmousedown: (e) => e.preventDefault(), onclick: () => doUndo(true) }, svg('redo'))));
 }
 const nodown = (el) => { el.addEventListener('mousedown', (e) => { if (e.target.tagName !== 'SELECT' && e.target.tagName !== 'INPUT') e.preventDefault(); }); return el; };
 function rb(icon, label, fn, opts = {}) {
@@ -178,7 +183,6 @@ function renderRibbon() {
   const ro = cur.ro;
   const add = (...els) => body.append(...els);
   if (rtab === 'home') {
-    add(rb('undo', 'Undo (Ctrl+Z)', () => doUndo(false)), rb('redo', 'Redo (Ctrl+Y)', () => doUndo(true)), rsep());
     if (ro) { add(h('span', { class: 'rlabel' }, 'This page is view only.')); return; }
     add(rselect('Text style', STYLES, 'p', (v) => setBlock(v), 'rStyle', '128px'),
       rselect('Font', FONTS, FONTS[0][0], (v) => { withSel(() => document.execCommand('fontName', false, v)); rememberTypingFmt('font', v); }, 'rFont', '128px'),
@@ -253,6 +257,8 @@ function renderRibbon() {
     if (st.length) add(rsep(), ...st);
     add(rsep(), h('span', { class: 'rlabel' }, 'Put it'), rselect('Where to put new things', [['next', 'Next to it'], ['below', 'Below it'], ['replace', 'Instead of it']], magic.place || 'next', (v) => { magic.place = v; saveMagic(); }));
     if (sel.has) add(rsep(), rb('sparkle', 'Use on the selection', () => { const b = selBox(); if (b) runMagic(sel.surf, { x: b.x - 4, y: b.y - 4, w: b.w + 8, h: b.h + 8 }); }, { text: 'Use on selection' }));
+  } else if (rtab === 'blender') {
+    blRibbon(add, ro);      // 54_blender.js
   } else if (rtab === 'fact') {
     add(rb('shield', 'Check the whole note', () => runFactCheck({}), { big: true, text: 'Check note' }),
       rb('area', 'Check only an area: drag a box', () => { setTool('area'); }, { big: true, text: 'Check area', tool: 'area' }), rsep(),

@@ -8,7 +8,12 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'src');
 const order = readFileSync(join(src, 'ORDER.txt'), 'utf8').split(/\s+/).filter(Boolean);
-const html = order.map((f) => readFileSync(join(src, f), 'utf8')).join('');
+let html = order.map((f) => readFileSync(join(src, f), 'utf8')).join('');
+// the Blender add-on goes inside, so the app can hand it out (Blender tab → Get the add-on, 54_blender.js)
+for (const [mark, file] of [['@@BLENDER_ADDON_PY@@', 'blender-addon/cortex_scribe_link/__init__.py'], ['@@BLENDER_ADDON_TOML@@', 'blender-addon/cortex_scribe_link/blender_manifest.toml']]) {
+  const text = readFileSync(join(root, file), 'utf8');
+  html = html.replace("'" + mark + "'", () => JSON.stringify(text).replace(/<\//g, '<\\/'));
+}
 writeFileSync(join(root, 'inkling.html'), html);
 console.log('built inkling.html');
 

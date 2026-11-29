@@ -134,6 +134,8 @@ li[aria-expanded="true"]>.t-row .t-caret svg{transform:rotate(90deg)}
 /* ribbon */
 .ribbon{border-bottom:1px solid var(--line);background:var(--paper);flex:none}
 .rtabs{display:flex;gap:2px;padding:4px 10px 0;overflow-x:auto;scrollbar-width:none}
+.rtab-undo{display:flex;gap:2px;align-self:center;margin-left:12px;padding-left:12px;border-left:1px solid var(--line)}
+.rtab-undo .tb{padding:5px}
 .rtabs::-webkit-scrollbar{display:none}
 .rtab{border:0;background:none;padding:6px 12px 7px;border-radius:8px 8px 0 0;font-size:13.5px;font-weight:600;color:var(--muted);white-space:nowrap;display:flex;align-items:center;gap:6px;border-bottom:2px solid transparent}
 .rtab svg{width:15px;height:15px}
@@ -510,6 +512,13 @@ button.sx-more:hover{color:var(--ink);background:var(--line-soft)}
 .flow table.wtable{border-collapse:collapse;width:100%;margin:8px 0;table-layout:auto}
 .flow table.wtable td{border:1px solid var(--muted);padding:4px 8px;vertical-align:top;min-width:36px;outline:none;overflow-wrap:anywhere;word-break:break-word}
 .flow table.wtable td:focus{box-shadow:inset 0 0 0 2px var(--accent)}
+/* a page linked with Word looks like Word's page: the spacing, sizes and colours come from Word (data-wg, runs), so the
+   app's own paragraph and heading styles step back; tables with Word's look (data-wts) get its widths, padding, borders */
+.flow.wfont{line-height:1.2}
+.flow.wfont :is(p,h1,h2,h3,h4){margin:0;font:inherit;letter-spacing:normal;color:inherit}
+.flow.wfont :is(ul,ol){margin:0}
+.flow table.wtable[data-wts]{table-layout:fixed;max-width:100%;margin:0;font-size:1em}
+.flow table.wtable[data-wts] td{min-width:0;padding:0 5.4pt;border:.5pt solid #000;line-height:1.2}
 .wl-said{white-space:pre-wrap;font:12px ui-monospace,Consolas,monospace;background:var(--line-soft);border-radius:8px;padding:8px;margin:0;max-height:120px;overflow:auto}
 .flow p.wlock{border:1.5px dashed var(--muted);border-radius:8px;padding:6px 10px;margin:6px 0;color:var(--muted);font-size:.88em;background:color-mix(in srgb,var(--line-soft) 60%,transparent);user-select:none;cursor:default;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -1109,6 +1118,29 @@ textarea.field{min-height:120px;resize:vertical;font:14px/1.45 var(--ff)}
 .w3-btn svg{width:15px;height:15px}
 .w3-btn.del{color:var(--danger)}
 .w3-body{flex:1;min-height:0;position:relative}
+/* Blender windows (54_blender.js): the bar with Blender's tools floats over the top left of the scene */
+.bl-bar{position:absolute;left:8px;top:8px;z-index:3;display:flex;flex-direction:column;gap:4px;max-width:calc(100% - 16px);pointer-events:none}
+.bl-row{display:flex;align-items:center;gap:3px;flex-wrap:wrap;pointer-events:auto;align-self:flex-start;background:color-mix(in srgb,var(--paper) 88%,transparent);border:1px solid var(--line);border-radius:9px;padding:3px 6px;box-shadow:0 1px 4px rgba(0,0,0,.18);font-size:12px}
+.bl-row[hidden]{display:none}
+.bl-st{color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px}
+.bl-bar.on .bl-st{color:var(--ink)}
+.bl-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none;display:inline-block}
+.bl-bar.on .bl-dot,.bl-dot.on{background:#2f9e44}
+.bl-conn{height:22px;padding:0 9px;font-size:12px}
+.bl-seg{display:inline-flex;gap:1px;background:var(--line-soft);border-radius:7px;padding:1px;margin-right:4px}
+.bl-b{display:inline-flex;align-items:center;justify-content:center;width:26px;height:24px;border:0;border-radius:6px;background:none;color:var(--ink);cursor:pointer;padding:0}
+.bl-b svg{width:15px;height:15px}
+.bl-b:hover{background:var(--line-soft)}
+.bl-b[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink,#fff)}
+.bl-frame{width:140px;accent-color:var(--accent)}
+.bl-fr{font-variant-numeric:tabular-nums;color:var(--muted);min-width:56px}
+.obj-m3d.bl-tool-move .v3-canvas{cursor:move}
+.obj-m3d.bl-tool-turn .v3-canvas,.obj-m3d.bl-tool-size .v3-canvas{cursor:crosshair}
+.bl-rstatus{display:inline-flex;align-items:center;gap:6px}
+.bl-codein{width:88px;height:28px;border:1px solid var(--line);border-radius:7px;padding:0 8px;background:var(--paper);color:var(--ink);font:600 14px ui-monospace,monospace;letter-spacing:.08em}
+.bl-err{color:var(--danger)}
+pre.bl-code{max-height:46vh;overflow:auto;background:var(--line-soft);border-radius:8px;padding:10px 12px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap}
+.w3-cmd.busy{opacity:.6;pointer-events:none}
 .v3-canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
 .v3-canvas:active{cursor:grabbing}
 .v3-host .v3-canvas,.w3-body .v3-canvas{position:absolute;inset:0}
@@ -2460,6 +2492,24 @@ const WordBridge = {
     return { send(m) { try { if (ws.readyState === 1) ws.send(JSON.stringify(m)); } catch {} }, close() { try { ws.close(); } catch {} } };
   },
 };
+
+/* ---- Blender link: the Cortex Scribe add-on inside Blender (blender-addon/, ARCHITECTURE.md 2f) ----
+   A WebSocket to ws://127.0.0.1:PORT/ (the add-on's own small server; this computer only). Works in the desktop app
+   and the browser version, not inside Claude. The app says hello with the 6-digit code Blender shows. */
+const BlenderBridge = {
+  get available() { return Platform.host !== 'claude'; },
+  get port() { const p = +prefs.get('blenderPort', 3480); return p > 0 && p < 65536 ? p : 3480; },
+  /* handlers: { open(), message(obj), close(wasOpen) }; returns { send(obj), close() } */
+  connect(handlers) {
+    let ws, wasOpen = false;
+    try { ws = new WebSocket('ws://127.0.0.1:' + this.port + '/'); } catch { setTimeout(() => handlers.close && handlers.close(false), 0); return { send() {}, close() {} }; }
+    ws.onopen = () => { wasOpen = true; if (handlers.open) handlers.open(); };
+    ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } if (handlers.message) handlers.message(m); };
+    ws.onclose = () => { if (handlers.close) handlers.close(wasOpen); };
+    ws.onerror = () => {};
+    return { send(m) { try { if (ws.readyState === 1) ws.send(JSON.stringify(m)); } catch {} }, close() { try { ws.close(); } catch {} } };
+  },
+};
 /* ================= AI CONNECTOR (platform layer) =================
    Every feature uses one object, AI. Nothing else in the app talks to an AI service.
 
@@ -2909,6 +2959,11 @@ const AI = {
    To add an AI feature: add a task here, pass its id, and add it to docs/AI.md.
    Test 20 fails when a request in src/ has no task id or uses an unknown one. */
 const AI_TASKS = {
+  'blender.script': {
+    name: 'Blender script', feature: 'Blender window → Cmd (or right-click → Ask the AI to change the scene)', code: '54_blender.js blCmd',
+    does: 'Write a short Python script for Blender (bpy) that makes the change the student asks for in the scene described.', input: 'the request, the Blender version, the scene’s objects (names, types, places, sizes, which are selected), the description of the object',
+    output: 'Python code only (bpy, bmesh, math, random, mathutils); shown to the student, who decides whether it runs', tier: 'default', images: 'no',
+  },
   'ai.test': {
     name: 'Connection test', feature: 'AI settings → Test', code: '11c_ai.js AIConn.test',
     does: 'Check that the connection works.', input: 'one short instruction', output: 'the word OK', tier: 'default', images: 'no',
@@ -3344,8 +3399,22 @@ const STYLE_OK = {
 const BLOCK_STYLE_OK = {
   'text-align': (v) => /^(left|right|center|justify|start|end)$/.test(v),
   'line-height': (v) => /^(\d(\.\d+)?|\d{1,3}(px|%))$/.test(v),
-  'margin-left': (v) => /^\d{1,3}px$/.test(v) && parseInt(v, 10) <= 400,
+  'margin-left': (v) => (/^\d{1,3}px$/.test(v) && parseInt(v, 10) <= 400) || /^-?\d{1,3}(\.\d+)?pt$/.test(v),
+  // spacing from Word on a linked page (49_wordlink.js, data-wg)
+  'margin-top': (v) => /^\d{1,3}(\.\d+)?pt$/.test(v),
+  'margin-bottom': (v) => /^\d{1,3}(\.\d+)?pt$/.test(v),
+  'text-indent': (v) => /^-?\d{1,3}(\.\d+)?pt$/.test(v),
+  'font-size': (v) => /^\d{1,3}(\.\d+)?pt$/.test(v),
 };
+/* the look of a Word table's cells (49_wordlink.js, drawn from the table's data-wts) */
+const WSIDE = (v) => v === 'none' || /^\d{1,2}(\.\d+)?pt solid (#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(v);
+const WCELL_STYLE_OK = {
+  width: (v) => /^\d{1,4}(\.\d+)?pt$/.test(v),
+  height: (v) => /^\d{1,4}(\.\d+)?pt$/.test(v),
+  padding: (v) => /^(\d{1,2}(\.\d+)?pt|0px)( (\d{1,2}(\.\d+)?pt|0px)){0,3}$/.test(v),
+  'border-top': WSIDE, 'border-right': WSIDE, 'border-bottom': WSIDE, 'border-left': WSIDE,
+};
+const WG_RE = /^-?\d{1,3}(\.\d+)?(,-?\d{1,3}(\.\d+)?){4}$/;
 function filterStyle(el, table) {
   const out = [];
   for (const [p, ok] of Object.entries(table)) {
@@ -3412,19 +3481,24 @@ function cleanTree(node) {
       if (el.classList.contains('check')) keep.class = 'check';
     }
     if (BLOCKS.has(t) && /^[a-z0-9_-]{1,40}@\d{1,9}$/i.test(el.getAttribute('data-at') || '')) keep['data-at'] = el.getAttribute('data-at');
+    if ((t === 'P' || t === 'LI' || /^H[1-4]$/.test(t)) && WG_RE.test(el.getAttribute('data-wg') || '')) keep['data-wg'] = el.getAttribute('data-wg');
     if (t === 'LI') {
       if (el.getAttribute('data-checked') === 'true') keep['data-checked'] = 'true';
       const st = filterStyle(el, BLOCK_STYLE_OK); if (st) keep.style = st;
     } else if (t === 'TD' || t === 'TH') {
       if (el.closest('table.wtable')) keep.contenteditable = 'true';   // a cell of a Word table (49_wordlink.js)
       for (const a of ['colspan', 'rowspan']) { const v = parseInt(el.getAttribute(a), 10); if (v > 1 && v < 50) keep[a] = String(v); }
-      const st = filterStyle(el, { 'text-align': BLOCK_STYLE_OK['text-align'], 'background-color': STYLE_OK['background-color'] }); if (st) keep.style = st;
+      const st = filterStyle(el, Object.assign({ 'text-align': BLOCK_STYLE_OK['text-align'], 'background-color': STYLE_OK['background-color'] }, el.closest('table.wtable[data-wts]') ? WCELL_STYLE_OK : {})); if (st) keep.style = st;
     } else if (t === 'P' || t === 'H1' || t === 'H2' || t === 'H3' || t === 'H4' || t === 'BLOCKQUOTE' || t === 'PRE') {
       const st = filterStyle(el, BLOCK_STYLE_OK); if (st) keep.style = st;
     } else if (t === 'B' || t === 'I' || t === 'U' || t === 'S' || t === 'MARK' || t === 'SUB' || t === 'SUP') {
       const st = filterStyle(el, { color: STYLE_OK.color, 'background-color': STYLE_OK['background-color'] }); if (st) keep.style = st;
     }
-    if (t === 'TABLE' && el.classList.contains('wtable')) { keep.class = 'wtable'; keep.contenteditable = 'false'; }
+    if (t === 'TABLE' && el.classList.contains('wtable')) {
+      keep.class = 'wtable'; keep.contenteditable = 'false';
+      const ts = el.getAttribute('data-wts') || '';
+      if (ts && ts.length < 60000) { try { const o = JSON.parse(ts); if (o && typeof o === 'object' && !Array.isArray(o)) { keep['data-wts'] = JSON.stringify(o); const w = filterStyle(el, { width: WCELL_STYLE_OK.width }); if (w) keep.style = w; } } catch {} }
+    }
     if (t === 'P' && /^(picture|table|other)$/.test(el.getAttribute('data-wlock') || '')) {   // a box for a Word picture or table (49_wordlink.js)
       keep.class = 'wlock'; keep['data-wlock'] = el.getAttribute('data-wlock'); keep['data-wt'] = (el.getAttribute('data-wt') || '').slice(0, 20000); keep.contenteditable = 'false';
     }
@@ -3841,6 +3915,7 @@ class View {
     if (k === 'endless') s.append(makeTitleInput('endless'));
     const back = h('div', { class: 'layer back' });
     const flow = h('div', { class: 'flow rt', contenteditable: cur.ro ? 'false' : 'true', spellcheck: 'true', 'data-flow': i, 'aria-label': k === 'a4' ? 'Page ' + (i + 1) + ' text' : 'Page text' });
+    wlFlowFont(flow);      // a page linked with Word: every sheet uses Word's main font (49_wordlink.js)
     const connsL = h('div', { class: 'layer conns' }); const conns = sv('svg', { class: 'connsvg' }); connsL.append(conns);
     const front = h('div', { class: 'layer front' });
     const inkL = h('div', { class: 'layer ink' }); const ink = sv('svg', { class: 'inksvg' }); inkL.append(ink);
@@ -6231,12 +6306,17 @@ const saveMagic = () => prefs.set('magic', magic);
 
 /* ================= ribbon ================= */
 let rtab = prefs.get('rtab', 'home');
-const RTABS = [['home', 'Home', null], ['insert', 'Insert', null], ['draw', 'Draw', 'pen'], ['magic', 'Magic box', 'magic'], ['fact', 'Fact check', 'shield'], ['view', 'View', null]];
+const RTABS = [['home', 'Home', null], ['insert', 'Insert', null], ['draw', 'Draw', 'pen'], ['magic', 'Magic box', 'magic'], ['fact', 'Fact check', 'shield'], ['blender', 'Blender', 'cube'], ['view', 'View', null]];
 function buildRibbonTabs() {
   const t = $('#rtabs'); t.textContent = '';
   for (const [k, l, ic] of RTABS) {
     t.append(h('button', { class: 'rtab' + (k === 'magic' ? ' magic-tab' : k === 'fact' ? ' fact-tab' : ''), role: 'tab', 'aria-selected': String(k === rtab), onclick: () => { rtab = k; prefs.set('rtab', k); buildRibbonTabs(); renderRibbon(); if (k === 'fact') openPanel('fact'); } }, ic ? svg(ic) : null, l));
   }
+  // Undo / Redo always here at the end of the tab row, so they are reachable from every tab (not only Home)
+  if (!cur || cur.ro) return;
+  t.append(h('div', { class: 'rtab-undo' },
+    h('button', { class: 'tb', id: 'tabUndo', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onmousedown: (e) => e.preventDefault(), onclick: () => doUndo(false) }, svg('undo')),
+    h('button', { class: 'tb', id: 'tabRedo', title: 'Redo (Ctrl+Y)', 'aria-label': 'Redo', onmousedown: (e) => e.preventDefault(), onclick: () => doUndo(true) }, svg('redo'))));
 }
 const nodown = (el) => { el.addEventListener('mousedown', (e) => { if (e.target.tagName !== 'SELECT' && e.target.tagName !== 'INPUT') e.preventDefault(); }); return el; };
 function rb(icon, label, fn, opts = {}) {
@@ -6270,7 +6350,6 @@ function renderRibbon() {
   const ro = cur.ro;
   const add = (...els) => body.append(...els);
   if (rtab === 'home') {
-    add(rb('undo', 'Undo (Ctrl+Z)', () => doUndo(false)), rb('redo', 'Redo (Ctrl+Y)', () => doUndo(true)), rsep());
     if (ro) { add(h('span', { class: 'rlabel' }, 'This page is view only.')); return; }
     add(rselect('Text style', STYLES, 'p', (v) => setBlock(v), 'rStyle', '128px'),
       rselect('Font', FONTS, FONTS[0][0], (v) => { withSel(() => document.execCommand('fontName', false, v)); rememberTypingFmt('font', v); }, 'rFont', '128px'),
@@ -6345,6 +6424,8 @@ function renderRibbon() {
     if (st.length) add(rsep(), ...st);
     add(rsep(), h('span', { class: 'rlabel' }, 'Put it'), rselect('Where to put new things', [['next', 'Next to it'], ['below', 'Below it'], ['replace', 'Instead of it']], magic.place || 'next', (v) => { magic.place = v; saveMagic(); }));
     if (sel.has) add(rsep(), rb('sparkle', 'Use on the selection', () => { const b = selBox(); if (b) runMagic(sel.surf, { x: b.x - 4, y: b.y - 4, w: b.w + 8, h: b.h + 8 }); }, { text: 'Use on selection' }));
+  } else if (rtab === 'blender') {
+    blRibbon(add, ro);      // 54_blender.js
   } else if (rtab === 'fact') {
     add(rb('shield', 'Check the whole note', () => runFactCheck({}), { big: true, text: 'Check note' }),
       rb('area', 'Check only an area: drag a box', () => { setTool('area'); }, { big: true, text: 'Check area', tool: 'area' }), rsep(),
@@ -8667,14 +8748,21 @@ function floorFor(st, box) {
   st.floor = { k, cx: Math.round(c.x / cell) * cell, cz: Math.round(c.z / cell) * cell };
   st.gy = Math.min(0, box.min.y);
 }
+/* the shared camera for a view's state: orbit (th, ph, dist around tgt) and its own angle of view (st.fov: a Blender
+   camera's, 54_blender.js; normally 40°) */
+function camSetup(st, W, H) {
+  const cam = V3.cam, t = st.tgt;
+  cam.aspect = W / H; cam.fov = st.fov > 1 && st.fov < 170 ? st.fov : 40; cam.updateProjectionMatrix();
+  cam.position.set(t.x + st.dist * Math.sin(st.ph) * Math.sin(st.th), t.y + st.dist * Math.cos(st.ph), t.z + st.dist * Math.sin(st.ph) * Math.cos(st.th));
+  cam.lookAt(t); if (cam.updateMatrixWorld) cam.updateMatrixWorld();
+  return cam;
+}
 function renderState(st, W, H) {
-  const r = V3.r, cam = V3.cam, t = st.tgt;
+  const r = V3.r;
   r.setPixelRatio(1); r.setSize(W, H, false);
-  cam.aspect = W / H; cam.updateProjectionMatrix();
   const f = st.floor;
   const gk = f ? f.k : 1; V3.grid.scale.set(gk, gk, gk); V3.grid.position.set(f ? f.cx : 0, st.gy || 0, f ? f.cz : 0);
-  cam.position.set(t.x + st.dist * Math.sin(st.ph) * Math.sin(st.th), t.y + st.dist * Math.cos(st.ph), t.z + st.dist * Math.sin(st.ph) * Math.cos(st.th));
-  cam.lookAt(t); r.render(V3.scene, cam);
+  r.render(V3.scene, camSetup(st, W, H));
 }
 /* spinning speed in radians per second: Slow is the normal one (a turn in about 25 s) */
 const SPIN_SPEEDS = [['Very slow', 0.12], ['Slow', 0.25], ['Medium', 0.5], ['Fast', 1]];
@@ -8696,7 +8784,7 @@ function make3DView(host, getItems, opts = {}) {
     const k = clamp((window.devicePixelRatio || 1) * (opts.scale ? opts.scale() : 1), 1, 2.5);
     const W = Math.round(w * k), H = Math.round(hh * k);
     showOnly(items);
-    const key = items.map((i) => i.key).join('|');
+    const key = (opts.key && opts.key()) || items.map((i) => i.key).join('|');   // a Blender window keeps its camera while objects come and go
     if (st.key === '__cam') { const t = {}; fitState(t); st.gy = t.gy; st.floor = t.floor; st.key = key; }
     else if (st.key !== key || !st.tgt) { fitState(st); st.key = key; }
     const fk = key + '#' + items.map((i) => (i.pos || [0, 0, 0]).join(',')).join('|');
@@ -8714,7 +8802,25 @@ function make3DView(host, getItems, opts = {}) {
   Object.assign(v, {
     draw,
     renderNow() { try { render(); } catch (e) { console.error(e); } },
-    refit() { st.key = null; draw(); },
+    refit() { st.key = null; st.fov = 0; draw(); },
+    /* look from a given camera { th, ph, dist, tgt, fov? } (a Blender camera or Blender's view) */
+    setCam(c) {
+      if (!c || !Array.isArray(c.tgt) || !V3.T) return;
+      const num = (x, d) => (isFinite(+x) ? +x : d);      // 0 is a real angle (a camera looking straight down)
+      st.th = num(c.th, 0); st.ph = clamp(num(c.ph, 1.15), 0.01, Math.PI - 0.01); st.dist = clamp(num(c.dist, 6) || 6, 0.05, 4000);
+      st.tgt = new V3.T.Vector3(+c.tgt[0] || 0, +c.tgt[1] || 0, +c.tgt[2] || 0); st.fov = +c.fov || 0;
+      if (!st.key) st.key = '__cam';
+      draw();
+    },
+    /* a ray from the camera through a point of this view (clientX, clientY), for picking objects */
+    ray(x, y) {
+      const items = getItems(); if (!items || !V3.T || !st.tgt) return null;
+      showOnly(items);
+      const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return null;
+      const cam = camSetup(st, r.width, r.height), rc = new V3.T.Raycaster();
+      rc.setFromCamera(new V3.T.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), cam);
+      return rc;
+    },
     setSpin(on, rate) { v.spin = !!on; if (rate) v.rate = rate; if (v.spin && !v.paused && !loopRaf) loopRaf = requestAnimationFrame(loop); },
     setPaused(p) { v.paused = !!p; if (!v.paused) { draw(); if (v.spin && !loopRaf) loopRaf = requestAnimationFrame(loop); } },
     capture(W, H) {
@@ -8736,9 +8842,12 @@ function make3DView(host, getItems, opts = {}) {
     try { cv.setPointerCapture(e.pointerId); } catch {}
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     drag = { x: e.clientX, y: e.clientY, button: e.button, moved: false, pan: e.button === 2 || e.shiftKey, th: st.th, ph: st.ph, tgt: st.tgt ? { x: st.tgt.x, y: st.tgt.y, z: st.tgt.z } : null, dist: st.dist };
-    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag.pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag.pinch = Math.hypot(a.x - b.x, a.y - b.y); if (drag.tool) { drag.tool.cancel && drag.tool.cancel(); drag.tool = null; } }
+    // a tool of the window (Blender: move, turn, resize objects) takes the drag instead of turning the view
+    else if (e.button === 0 && !e.shiftKey && opts.toolDown) { const t = opts.toolDown(e, v); if (t) drag.tool = t; }
   });
   cv.addEventListener('pointermove', (e) => {
+    if (drag && drag.tool && ptrs.has(e.pointerId)) { drag.moved = drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) >= 3; if (drag.moved) drag.tool.move(e, v); return; }
     if (!drag || !ptrs.has(e.pointerId) || !st.tgt) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -8747,19 +8856,21 @@ function make3DView(host, getItems, opts = {}) {
     if (ptrs.size === 2 && drag.pinch) { const [a, b] = [...ptrs.values()]; st.dist = clamp(drag.dist * drag.pinch / Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), 0.3, 400); draw(); return; }
     if (drag.pan && drag.tgt) { const k = st.dist / 700, c = Math.cos(st.th), s2 = Math.sin(st.th); st.tgt.set(drag.tgt.x - c * dx * k, drag.tgt.y + dy * k, drag.tgt.z + s2 * dx * k); }
     else { st.th = drag.th - dx * 0.008; st.ph = clamp(drag.ph - dy * 0.008, 0.08, Math.PI - 0.08); }
-    draw();
+    draw(); if (opts.onTurned) opts.onTurned(v);
   });
   const up = (e) => {
     if (drag && ptrs.has(e.pointerId)) {
+      if (drag.tool) { drag.tool.up(e, v, drag.moved); ptrs.delete(e.pointerId); if (!ptrs.size) drag = null; return; }
       if (drag.button === 2 && !drag.moved && opts.onContext && e.type === 'pointerup') opts.onContext(e);
-      else if (drag.moved) camSaved();
+      else if (drag.button === 0 && !drag.moved && opts.onClick && e.type === 'pointerup') opts.onClick(e, v);
+      else if (drag.moved) { camSaved(); if (opts.onTurned) opts.onTurned(v); }
     }
     ptrs.delete(e.pointerId); if (!ptrs.size) drag = null;
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
   cv.addEventListener('dblclick', (e) => { e.stopPropagation(); v.refit(); camSaved(); });
-  cv.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); st.dist = clamp(st.dist * Math.exp(e.deltaY * 0.0012), 0.3, 400); draw(); camSaved(); }, { passive: false });
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); st.dist = clamp(st.dist * Math.exp(e.deltaY * 0.0012), 0.3, 400); draw(); camSaved(); if (opts.onTurned) opts.onTurned(v); }, { passive: false });
   ro = window.ResizeObserver ? new ResizeObserver(() => draw()) : null;
   if (ro) ro.observe(cv);
   V3.views.add(v);
@@ -8781,6 +8892,7 @@ function itemsForModel(m) {
 function itemsForObj(o) {
   if (o.camOf) { const src = doc && doc.objs[o.camOf]; if (src && !src.del && !src.camOf) { const it = itemsForObj(src); if (it) return it.map((x) => ({ ...x, xray: !!o.xray })); } }
   const xr = !!o.xray;
+  if (o.bl) return blItems(o, xr);      // a Blender window: the objects come live from Blender (54_blender.js)
   if (o.scene && Array.isArray(o.scene.parts)) return [{ scene: o.scene, pos: [0, 0, 0], key: o.id + ':s', xray: xr }, ...(o.links || []).filter((l) => l && l.scene && Array.isArray(l.scene.parts)).map((l, i) => ({ scene: l.scene, pos: l.pos || [0, 0, 0], key: o.id + ':l' + i, xray: xr }))];
   const m = model3D(o.model); return m ? itemsForModel(m).map((it) => ({ ...it, xray: xr })) : null;
 }
@@ -8814,6 +8926,7 @@ function make3DWindow(o, s) {
   body.append(stage, msg, recBadge);
   el.append(h('div', { class: 'w3-head', title: 'Drag here to move the window. Right-click for more.' }, del, name, cmdB, disB, linkB, expB), body, cmdRow);
   el._w3 = { name, body, stage, fallback, media, video, msg, recBadge, del, cmdB, disB, linkB, cmdRow, view: null, scene: null, mediaKey: null };
+  blDecorate(el);       // the Blender tools (shown only in Blender windows)
   winKit(el, body, stage, () => doc && doc.objs[oid()], s).watchVideo(video);
   v3Init().then((ok) => {
     if (!ok) { update3DWindow(el, doc && doc.objs[oid()]); return; }
@@ -8824,7 +8937,13 @@ function make3DWindow(o, s) {
       onDown: (e) => { if (e && e.ctrlKey) return; const id = oid(); if (!cur || !(sel.surf === s && sel.ids.has(id))) selectOnly(s, [id]); },
       onContext: (e) => { const id = oid(); if (e.ctrlKey && cur && !cur.ro) return ctrlPick(s, id); if (!(sel.surf === s && sel.ids.has(id))) selectOnly(s, [id]); openMenu(pointAnchor(e.clientX, e.clientY), selMenuItems()); },
       onCam: (cam) => { const ob = doc && doc.objs[oid()]; if (!ob || !cur || cur.ro) return; ob.cam = cam; saveDoc('main'); },
+      // Blender windows (54_blender.js): the camera stays while objects change; click to select, tools to move them
+      key: () => blViewKey(oid()),
+      toolDown: (e, v) => blToolDown(oid(), e, v),
+      onClick: (e, v) => blClick(oid(), e, v),
+      onTurned: (v) => blTurned(oid(), v),
     });
+    blWindowReady(el, oid());
     body.append(recBadge);
     update3DWindow(el, doc && doc.objs[oid()]);
   });
@@ -8860,6 +8979,7 @@ function update3DWindow(el, o) {
   if (showLive && !live && o.src) w.fallback.src = resolveSrc(o.src);
   w.msg.hidden = !showLive || live || !!o.src || V3.ok === null;
   w.msg.textContent = V3.ok === false ? '3D can’t start in this browser.' : 'This 3D model belongs to another notebook.';
+  blUpdateWindow(el, o, showLive, live);
   if (w.view) {
     w.view.cv.hidden = !showLive || !live;
     w.view.setPaused(!showLive && o.engineOff !== false);
@@ -8874,6 +8994,7 @@ function update3DWindow(el, o) {
 async function cmdWin(id, text, row) {
   id = srcOf(id);
   const o = doc && doc.objs[id]; if (!o || cur.ro) return;
+  if (blRoot(o)) return blCmd(id, text, row);      // a Blender window: the AI writes a Blender script (54_blender.js)
   text = String(text || '').trim(); if (!text) return;
   if (!aiReady()) return;
   const base = o.scene || (model3D(o.model) || {}).scene;
@@ -9304,7 +9425,8 @@ async function describeWin(id) {
 }
 /* right-click menu items for a 3D window */
 function w3MenuItems(o) {
-  const items = [{ label: '3D window: ' + (o.name || '3D model'), header: true }];
+  const bl = blRoot(o);       // a Blender window: Blender's own items first (54_blender.js)
+  const items = bl ? blMenuItems(o) : [{ label: '3D window: ' + (o.name || '3D model'), header: true }];
   if (cur.ro) return items;
   items.push({ label: 'Add a note with an arrow', icon: 'note', fn: () => addWinNote(o.id) },
     { label: 'Take a screenshot', icon: 'image', fn: () => takeShot(o.id) },
@@ -9315,9 +9437,11 @@ function w3MenuItems(o) {
     { label: 'Pause the 3D engine behind pictures and videos', checked: o.engineOff !== false, fn: () => setOpt(o, 'engineOff', o.engineOff === false) },
     { label: 'Spin', checked: !!o.spin, fn: () => setOpt(o, 'spin', !o.spin) },
     { label: 'Spin speed', icon: 'refresh', sub: () => SPIN_SPEEDS.map(([l, v]) => ({ label: l + (v === SPIN_DEFAULT ? ' (normal)' : ''), checked: spinRate(o) === v, fn: () => { o.spinSpeed = v; setOpt(o, 'spin', true); } })) },
-    { label: 'Pieces: dissect, inside parts, arrange', icon: 'dissect', sub: () => piecesItems(o) },
+    bl ? { label: 'Pieces: arrange the objects, X-ray, a window per object', icon: 'dissect', sub: () => blPiecesItems(o) } : { label: 'Pieces: dissect, inside parts, arrange', icon: 'dissect', sub: () => piecesItems(o) },
     { label: 'Describe the object for the AI…', icon: 'edit', fn: () => describeWin(o.id) },
-    { label: 'New camera angle window', icon: 'cube', fn: () => newCameraWindow(o.id) }, { sep: true });
+    { label: 'New camera angle window', icon: 'cube', fn: () => newCameraWindow(o.id) });
+  if (!bl && BL.state === 'on') items.push({ label: 'Send this model to Blender', icon: 'upload', fn: () => blSendWin(o.id) });
+  items.push({ sep: true });
   return items;
 }
 /* several windows chosen (Ctrl + right-click): one menu whose choices change all of them.
@@ -13055,7 +13179,7 @@ const SECTIONS = [['home', 'Home', 'home'], ['notes', 'Notebooks', 'book'], ['wo
   ['task', 'Task projects', 'checklist', 1], ['study', 'Study projects', 'learn', 1], ['logbook', 'Coding logbook', 'code', 1]];
 /* the coming sections (marked 1 above) are a preview with example data. They can be hidden, e.g. for a demo:
    View → “Coming sections (preview)” (pref 'previews'). PREVIEWS_DEFAULT is what a new user sees. */
-const PREVIEWS_DEFAULT = false;   // off in the demo version for friends (November 2026); back on in the next version
+const PREVIEWS_DEFAULT = true;    // on in the main version; the testers' version (v35/v36) had it off
 const showPreviews = () => !!prefs.get('previews', PREVIEWS_DEFAULT);
 const isPreviewSec = (k) => !!(SECTIONS.find((x) => x[0] === k) || [])[3];
 let secOpen = null, secArg = null;
@@ -13371,18 +13495,58 @@ setTimeout(() => {
 const WordSync = (() => {
   const KINDS = ['p', 'h1', 'h2', 'h3', 'li', 'ol', 'table', 'setup', 'hd', 'ft'], LOCKS = ['picture', 'table', 'other'];
   const clean = (t) => String(t == null ? '' : t).replace(/\u00a0/g, ' ').replace(/[\r\n\u000b\f\u2028\u2029]+/g, ' ').replace(/[\u0000-\u0008\u000e-\u001f\u007f\u200b]/g, '');
+  // a table cell can have several lines (Word: several paragraphs in the cell): they are kept as \n
+  const cleanCell = (t) => String(t == null ? '' : t).replace(/\r\n?|[\u000b\f\u2028\u2029]/g, '\n').split('\n').map(clean).join('\n');
   /* formatting */
   const words = (t) => String(t || '').match(/^\s+|\S+\s*/g) || [];
-  const FMT_ORDER = ['b', 'i', 'u', 's', 'c', 'h'];
+  const FMT_ORDER = ['b', 'i', 'u', 's', 'c', 'h', 'z', 'f'];
+  const FONT_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,59}$/;
   function fmt(f) {      // a clean, sorted fmt string ('' = plain)
     const out = {};
     for (const x of String(f || '').split(';')) {
       const m = /^(b|i|u|s)$/.exec(x) || /^(c|h)=(#[0-9a-fA-F]{6})$/.exec(x);
-      if (m) out[m[1]] = m[2] ? m[1] + '=' + m[2].toLowerCase() : m[1];
+      if (m) { out[m[1]] = m[2] ? m[1] + '=' + m[2].toLowerCase() : m[1]; continue; }
+      const z = /^z=(\d{1,3}(?:\.\d+)?)$/.exec(x);      // font size in points (half points), when not the document's main size
+      if (z) { const v = Math.round(+z[1] * 2) / 2; if (v >= 1 && v <= 400) out.z = 'z=' + v; continue; }
+      const fn = /^f=(.+)$/.exec(x);                        // font name, when not the document's main font
+      if (fn && FONT_NAME.test(fn[1].trim())) out.f = 'f=' + fn[1].trim();
     }
     return FMT_ORDER.filter((k) => out[k]).map((k) => out[k]).join(';');
   }
-  const fmtGet = (f, k) => { for (const x of String(f || '').split(';')) if (x === k || x.startsWith(k + '=')) return x.length > 1 ? x.slice(2) : true; return null; };
+  const fmtGet = (f, k) => { for (const x of String(f || '').split(';')) if (x === k || x.startsWith(k + '=')) return x.length > 1 ? (k === 'z' ? +x.slice(2) : x.slice(2)) : true; return null; };
+  /* the document's main font { name, size, color } (what most of the text uses): fmt leaves those out, so plain text
+     has no runs; both sides take it from Word's panel (hello → the bridge → the app's doc.word.font) */
+  function mainOf(m) {
+    if (!m || typeof m !== 'object') return null;
+    const o = {};
+    if (FONT_NAME.test(String(m.name || '').trim())) o.name = String(m.name).trim();
+    if (+m.size >= 1 && +m.size <= 400) o.size = Math.round(+m.size * 2) / 2;
+    const c = String(m.color || '').toLowerCase(); if (/^#[0-9a-f]{6}$/.test(c)) o.color = c;
+    return Object.keys(o).length ? o : null;
+  }
+  function relMain(f, main) {      // fmt without what is the same as the main font
+    main = mainOf(main); f = fmt(f); if (!main || !f) return f;
+    return f.split(';').filter((x) => !((main.color && x === 'c=' + main.color) || (main.size && x === 'z=' + main.size) || (main.name && x === 'f=' + main.name))).join(';');
+  }
+  /* a cell's text (lines with \n) and runs → one { t, r } per line, and back */
+  function splitLines(t, r) {
+    const ws = words(t), list = perWord(r, ws.length), fAt = []; let pos = 0;
+    ws.forEach((w, i) => { for (let k = 0; k < w.length; k++) fAt.push(/\S/.test(w[k]) ? list[i] : ''); pos += w.length; });
+    const out = []; pos = 0;
+    for (const line of String(t).split('\n')) {
+      const lw = words(line), lf = []; let p2 = 0;
+      for (const w of lw) { const m = /\S/.exec(w); lf.push(m ? fAt[pos + p2 + m.index] || '' : ''); p2 += w.length; }
+      out.push({ t: line, r: runsOf(lf) }); pos += line.length + 1;
+    }
+    return out;
+  }
+  function joinLines(lines) {
+    const t = lines.map((l) => l.t).join('\n'), fAt = []; 
+    lines.forEach((l, li) => { const ws = words(l.t), list = perWord(l.r, ws.length); ws.forEach((w, i) => { for (let k = 0; k < w.length; k++) fAt.push(/\S/.test(w[k]) ? list[i] : ''); }); if (li < lines.length - 1) fAt.push(''); });
+    const list = []; let pos = 0;
+    for (const w of words(t)) { const m = /\S/.exec(w); list.push(m ? fAt[pos + m.index] : ''); pos += w.length; }
+    return { t, r: runsOf(list) };
+  }
   /* runs → one fmt per word, and back */
   function perWord(r, n) {
     const out = [];
@@ -13402,6 +13566,39 @@ const WordSync = (() => {
     return runsOf(perWord(r, w.length).map((f, i) => (/\S/.test(w[i]) ? f : '')));   // words that are only spaces have no formatting
   }
   const COLOR = /^#[0-9a-f]{6}$/;
+  const num = (v, lo, hi, step) => (typeof v === 'number' && isFinite(v) ? Math.round(Math.max(lo, Math.min(hi, v)) / step) * step : 0);
+  const r2 = (v) => Math.round(v * 100) / 100;
+  /* a paragraph's spacing in points: g = [before, after, left indent, first line indent, line spacing (a multiple of
+     single; 0 = single)]; missing = all 0. Lists keep their own indents. */
+  function normSpacing(g, k) {
+    if (!Array.isArray(g)) return undefined;
+    const o = [r2(num(g[0], 0, 500, 0.5)), r2(num(g[1], 0, 500, 0.5)), r2(num(g[2], -300, 600, 0.5)), r2(num(g[3], -300, 600, 0.5)), r2(num(g[4], 0, 6, 0.01))];
+    if (k === 'li' || k === 'ol') { o[2] = 0; o[3] = 0; }
+    if (o[4] && Math.abs(o[4] - 1) < 0.005) o[4] = 0;
+    return o.some(Boolean) ? o : undefined;
+  }
+  /* a table's look from Word (only Word changes it; Cortex Scribe draws it and sends it back unchanged):
+     ts = { w: [column widths, pt], pad: [top, right, bottom, left] cell padding (pt), bd: [[cell borders]], cg: [[cell
+     spacing]], rh: [row heights, pt; 0 = as high as the text] } with a cell's borders as 'top|right|bottom|left' and each side 'width colour' ('1.5 #e4032e') or '' (no
+     line), and the spacing of a cell's lines as 'before,after,line' (points, points, a multiple of single; '' = none) */
+  const SIDE = /^(\d{1,2}(?:\.\d+)?) (#[0-9a-f]{6})$/;
+  function normLook(ts, rows) {
+    if (!ts || typeof ts !== 'object') return undefined;
+    const o = {};
+    if (Array.isArray(ts.w) && ts.w.length && ts.w.length <= 40 && ts.w.every((v) => typeof v === 'number' && v > 0 && v < 3000)) o.w = ts.w.map((v) => r2(Math.round(v * 2) / 2));
+    if (Array.isArray(ts.rh) && ts.rh.length === rows.length && ts.rh.some((v) => v > 0)) o.rh = ts.rh.map((v) => (typeof v === 'number' && v > 0 && v < 2000 ? r2(Math.round(v * 2) / 2) : 0));   // rows with a set (minimum) height
+    if (Array.isArray(ts.pad) && ts.pad.length === 4 && ts.pad.every((v) => typeof v === 'number' && v >= 0 && v < 100)) o.pad = ts.pad.map((v) => r2(Math.round(v * 4) / 4));
+    if (Array.isArray(ts.bd) && ts.bd.length === rows.length) {
+      const side = (x) => { const m = SIDE.exec(String(x || '').toLowerCase().trim()); return m ? r2(Math.min(12, +m[1])) + ' ' + m[2] : ''; };
+      const bd = rows.map((r, i) => r.map((_, j) => { const v = String((ts.bd[i] || [])[j] || ''); const s = v.split('|'); return s.length === 4 ? s.map(side).join('|') : '|||'; }));
+      if (bd.some((r) => r.some((x) => x !== '|||'))) o.bd = bd;
+    }
+    if (Array.isArray(ts.cg) && ts.cg.length === rows.length) {      // the spacing of the lines in each cell: 'before,after,line' (pt, pt, multiple)
+      const cg = rows.map((r, i) => r.map((_, j) => { const v = String((ts.cg[i] || [])[j] || '').split(','); if (v.length !== 3) return ''; const g = normSpacing([+v[0], +v[1], 0, 0, +v[2]], 'p'); return g ? [g[0], g[1], g[4]].join(',') : ''; }));
+      if (cg.some((r) => r.some(Boolean))) o.cg = cg;
+    }
+    return Object.keys(o).length ? o : undefined;
+  }
   const RANK = { setup: 0, hd: 1, ft: 3 };
   function norm(list) {
     const out = [];
@@ -13417,24 +13614,33 @@ const WordSync = (() => {
         if (n(ps.fd, 0, 500) != null) o.ps.fd = n(ps.fd, 0, 500);
         if (out.some((x) => x.k === 'setup')) continue;    // only one
       } else if (o.k === 'table') {
-        o.t = ''; o.rows = (Array.isArray(p.rows) ? p.rows : []).slice(0, 300).map((r) => (Array.isArray(r) ? r : []).slice(0, 40).map((c) => clean(c).slice(0, 4000)));
+        o.t = ''; o.rows = (Array.isArray(p.rows) ? p.rows : []).slice(0, 300).map((r) => (Array.isArray(r) ? r : []).slice(0, 40).map((c) => cleanCell(c).slice(0, 4000)));
         if (Array.isArray(p.sh)) {
           const sh = o.rows.map((r, i) => r.map((_, j) => { const c = String((p.sh[i] || [])[j] || '').toLowerCase(); return COLOR.test(c) && c !== '#ffffff' ? c : ''; }));
           if (sh.some((r) => r.some(Boolean))) o.sh = sh;
         }
+        if (Array.isArray(p.cr)) {       // the formatting in each cell (runs over the cell's words, like r)
+          const cr = o.rows.map((r, i) => r.map((c, j) => normRuns((p.cr[i] || [])[j], c) || 0));
+          if (cr.some((r) => r.some(Boolean))) o.cr = cr;
+        }
+        const ts = normLook(p.ts, o.rows);
+        if (ts) o.ts = ts;
       } else {
         if ((o.k === 'hd' || o.k === 'ft') && !o.t.trim()) continue;   // empty header and footer lines don't count
         if (p && LOCKS.includes(p.lock) && o.k !== 'hd' && o.k !== 'ft') o.lock = p.lock;
         if (p && /^[crj]$/.test(p.a || '')) o.a = p.a;
         const r = o.lock ? undefined : normRuns(p && p.r, o.t);
         if (r) o.r = r;
+        const g = o.lock || o.k === 'hd' || o.k === 'ft' ? null : normSpacing(p && p.g, o.k);
+        if (g) o.g = g;
       }
       out.push(o);
     }
     // the page setup first, then the header, the text, the footer (stable, so the order inside each part stays)
     return out.map((o, i) => [RANK[o.k] != null ? RANK[o.k] : 2, i, o]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
   }
-  const key = (p) => p.k + '\u0001' + (p.lock || '') + '\u0001' + p.t + (p.rows ? '\u0001' + JSON.stringify(p.rows) : '') + (p.a ? '\u0001a' + p.a : '') + (p.r ? '\u0001r' + JSON.stringify(p.r) : '') + (p.sh ? '\u0001s' + JSON.stringify(p.sh) : '') + (p.ps ? '\u0001p' + JSON.stringify(p.ps) : '');
+  const key = (p) => p.k + '\u0001' + (p.lock || '') + '\u0001' + p.t + (p.rows ? '\u0001' + JSON.stringify(p.rows) : '') + (p.a ? '\u0001a' + p.a : '') + (p.r ? '\u0001r' + JSON.stringify(p.r) : '') + (p.sh ? '\u0001s' + JSON.stringify(p.sh) : '') + (p.ps ? '\u0001p' + JSON.stringify(p.ps) : '') +
+    (p.g ? '\u0001g' + p.g.join(',') : '') + (p.cr ? '\u0001c' + JSON.stringify(p.cr) : '') + (p.ts ? '\u0001t' + JSON.stringify(p.ts) : '');
   const shape = (p) => (p && p.k === 'table' && p.rows ? p.rows.map((r) => r.length).join(',') : null);
   /* one table changed on both sides: merge cell by cell (only when it still has the same rows and cells) */
   function mergeTable(b, m, t, prefer) {
@@ -13442,12 +13648,23 @@ const WordSync = (() => {
     if (sb === null || sm === null || st === null) return null;
     let conflicts = 0;
     const shOf = (x, i, j) => (x.sh && x.sh[i] && x.sh[i][j]) || '';
-    const withSh = (rows, sh) => { const it = { k: 'table', t: '', rows }; if (sh && sh.some((r) => r.some(Boolean))) it.sh = sh; return it; };
+    const crOf = (x, i, j) => JSON.stringify((x.cr && x.cr[i] && x.cr[i][j]) || 0);
+    const lookOf = (x) => JSON.stringify(x.ts || null);
+    const withSh = (rows, sh, cr, ts) => {
+      const it = { k: 'table', t: '', rows };
+      if (sh && sh.some((r) => r.some(Boolean))) it.sh = sh;
+      if (cr && cr.some((r) => r.some(Boolean))) it.cr = cr;
+      if (ts) it.ts = ts;
+      return norm([it])[0];
+    };
     if (sm === sb && st === sb) {
       const pick = (bc, mc, tc) => { if (mc === bc) return tc; if (tc === bc || tc === mc) return mc; conflicts++; return prefer === 'theirs' ? tc : mc; };
       const rows = b.rows.map((r, i) => r.map((bc, j) => pick(bc, m.rows[i][j], t.rows[i][j])));
       const sh = b.rows.map((r, i) => r.map((_, j) => pick(shOf(b, i, j), shOf(m, i, j), shOf(t, i, j))));
-      return { item: withSh(rows, sh), conflicts };
+      // a cell's formatting goes with its text: when only one side changed the cell, that side's formatting too
+      const cr = b.rows.map((r, i) => r.map((_, j) => JSON.parse(rows[i][j] === m.rows[i][j] && rows[i][j] !== t.rows[i][j] ? crOf(m, i, j) : rows[i][j] === t.rows[i][j] && rows[i][j] !== m.rows[i][j] ? crOf(t, i, j) : pick(crOf(b, i, j), crOf(m, i, j), crOf(t, i, j)))));
+      const ts = JSON.parse(pick(lookOf(b), lookOf(m), lookOf(t)));
+      return { item: withSh(rows, sh, cr, ts), conflicts };
     }
     // one side (Word) changed the table's rows: its rows win; the other side's typing is carried over to the rows
     // that are still the same as before (matched by content, so a row added in the middle doesn't shift anything)
@@ -13455,13 +13672,14 @@ const WordSync = (() => {
     const shaped = sm !== sb ? m : t, edits = sm !== sb ? t : m;
     const row = (r) => ({ k: 'p', t: JSON.stringify(r) });
     const rows = shaped.rows.map((r) => r.slice());
+    const cr = shaped.rows.map((r, i) => r.map((_, j) => JSON.parse(crOf(shaped, i, j))));
     const matched = new Set();
     for (const [i, j] of lcs(b.rows.map(row), shaped.rows.map(row))) {
       matched.add(i);
-      b.rows[i].forEach((bc, c) => { if (edits.rows[i][c] !== bc) rows[j][c] = edits.rows[i][c]; });
+      b.rows[i].forEach((bc, c) => { if (edits.rows[i][c] !== bc) { rows[j][c] = edits.rows[i][c]; cr[j][c] = JSON.parse(crOf(edits, i, c)); } });
     }
     b.rows.forEach((r, i) => { if (!matched.has(i) && r.some((bc, c) => edits.rows[i][c] !== bc)) conflicts++; });
-    return { item: withSh(rows, shaped.sh ? shaped.sh.map((r) => r.slice()) : null), conflicts };
+    return { item: withSh(rows, shaped.sh ? shaped.sh.map((r) => r.slice()) : null, cr, shaped.ts), conflicts };
   }
   function same(a, b) {
     if (!a || !b || a.length !== b.length) return false;
@@ -13592,7 +13810,7 @@ const WordSync = (() => {
       reset() { st.ver = 0; st.inFlight = 0; st.sent = null; },
     };
   }
-  return { KINDS, LOCKS, norm, key, shape, same, lcs, hunks, merge3, makeClient, clean, words, fmt, fmtGet, perWord, runsOf };
+  return { KINDS, LOCKS, norm, key, shape, same, lcs, hunks, merge3, makeClient, clean, cleanCell, words, fmt, fmtGet, perWord, runsOf, mainOf, relMain, splitLines, joinLines };
 })();
 /* ================= Word link (the app side) =================
    An A4 page can be linked with a Word document. The bridge on this computer (npm run word, scripts/word-bridge.mjs)
@@ -13686,7 +13904,7 @@ function wlDetach() {
   if (WL.client) { WL.client.stop(); WL.client = null; if (WL.conn) WL.conn.send({ type: 'link', key: null }); }
   WL.pageId = null; WL.key = null;
 }
-function wordLinkChanged() { if (WL.client) WL.client.changed(300); }
+function wordLinkChanged() { WL.lastType = now(); if (WL.client) WL.client.changed(300); }
 setInterval(() => { if (WL.client) WL.client.changed(0); }, 1500);   // also catches changes that come without an input event (undo, pasting a block…)
 
 /* ---- Word's font on the linked page: the text there uses the font and size most of the document uses, so lines and
@@ -13694,41 +13912,55 @@ setInterval(() => { if (WL.client) WL.client.changed(0); }, 1500);   // also cat
 function wlTakeFont() {
   if (!cur || !doc || !doc.word) return;
   const w = wlWordOpen(doc.word.key), f = w && w.font;
-  if (f && f.name && f.size > 0 && !(doc.word.font && doc.word.font.name === f.name && doc.word.font.size === f.size)) { doc.word.font = { name: String(f.name).slice(0, 60), size: +f.size }; saveDoc('main'); }
+  const m = WordSync.mainOf(f);
+  if (m && m.name && m.size && JSON.stringify(m) !== JSON.stringify(doc.word.font || null)) { doc.word.font = m; saveDoc('main'); }
   wlApplyFont();
+}
+function wlFlowFont(fl) {
+  const f = doc && doc.word && doc.word.font;
+  if (f && /^[\w\s.-]{1,60}$/.test(f.name) && f.size > 4 && f.size < 72) { fl.style.fontFamily = wlFamily(f.name); fl.style.fontSize = (f.size * 96 / 72).toFixed(2) + 'px'; fl.style.color = /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color : ''; fl.classList.add('wfont'); }
+  else if (fl.classList.contains('wfont')) { fl.style.fontFamily = ''; fl.style.fontSize = ''; fl.style.color = ''; fl.classList.remove('wfont'); }
 }
 function wlApplyFont() {
   if (!view || !doc) return;
   const f = doc.word && doc.word.font;
-  for (const s of view.surfaces) {
-    const fl = s && s.L.flow; if (!fl) continue;
-    if (f && /^[\w\s.-]{1,60}$/.test(f.name) && f.size > 4 && f.size < 72) { fl.style.fontFamily = '"' + f.name + '", Calibri, Carlito, Arial, sans-serif'; fl.style.fontSize = (f.size * 96 / 72).toFixed(2) + 'px'; fl.classList.add('wfont'); }
-    else if (fl.classList.contains('wfont')) { fl.style.fontFamily = ''; fl.style.fontSize = ''; fl.classList.remove('wfont'); }
-  }
+  for (const s of view.surfaces) { const fl = s && s.L.flow; if (fl) wlFlowFont(fl); }
   if (view.kind === 'a4' && f) for (let i = 0; i < doc.flows.length; i++) if (view.flowEl(i)) view.reflow(i, 'deleteContentBackward');
 }
+
+function wlFamily(n) { return '"' + n + '", ' + (/^(calibri|carlito)$/i.test(n) ? 'Carlito, Calibri' : 'Calibri, Carlito') + ', Arial, sans-serif'; }
+const wlMain = () => (doc && doc.word && WordSync.mainOf(doc.word.font)) || null;
 
 /* ---- the page as paragraphs ---- */
 /* the text of a paragraph as pieces { n, t, br?, pgf? } in order (a page number field in a header or footer is
    {PAGE} or {NUMPAGES}); lists inside a list item and pictures don't count */
 function wlPieces(el) {
-  const out = [];
+  const out = [], cell = el.tagName === 'TD';     // in a table cell a line break is a new line (\n), like Word's paragraphs in a cell
   const walk = (n) => {
     for (const c of n.childNodes) {
       if (c.nodeType === 3) out.push({ n: c, t: c.data });
       else if (c.nodeType === 1) {
-        if (c.tagName === 'BR') out.push({ n: c, t: ' ', br: true });
+        if (c.tagName === 'BR') {
+          if (cell && c.parentNode !== el && /^(P|DIV)$/.test(c.parentNode.tagName) && !c.nextSibling) continue;   // only keeps an empty line in the cell open
+          out.push({ n: c, t: cell ? '\n' : ' ', br: true });
+        }
         else if (c.tagName === 'UL' || c.tagName === 'OL' || c.tagName === 'IMG') continue;
         else if (c.classList.contains('pgf')) out.push({ n: c, t: c.dataset.f === 'pages' ? '{NUMPAGES}' : '{PAGE}', pgf: true });
-        else walk(c);
+        else if (cell && (c.tagName === 'DIV' || c.tagName === 'P')) {     // Enter in a cell can make a block: its own line
+          if (out.length && !out[out.length - 1].br) out.push({ n: c, t: '\n', br: true, block: true });
+          walk(c);
+          if (c.nextSibling) out.push({ n: c, t: '\n', br: true, block: true });
+        } else walk(c);
       }
     }
   };
   walk(el);
-  while (out.length && out[out.length - 1].br) out.pop();   // a line break at the end only keeps an empty line open: not a space
+  if (cell) { if (out.length && out[out.length - 1].br) out.pop(); }   // the last line break only keeps the line open
+  else while (out.length && out[out.length - 1].br) out.pop();   // a line break at the end only keeps an empty line open: not a space
   return out;
 }
-function wlText(el) { return WordSync.clean(wlPieces(el).map((p) => p.t).join('')); }
+const wlClean = (el, t) => (el.tagName === 'TD' ? WordSync.cleanCell(t) : WordSync.clean(t));
+function wlText(el) { return wlClean(el, wlPieces(el).map((p) => p.t).join('')); }
 
 /* ---- formatting that goes to Word and comes back: bold, italic, underline, struck through, text colour and
    highlight (WordSync fmt, word by word), the alignment, the colours of table cells ---- */
@@ -13748,11 +13980,12 @@ function wlHex(v) {       // any CSS colour → '#rrggbb' (null for none or see-
 /* the usual text colour (black in Word, the page's ink here) is no colour at all */
 function wlInkish(c) {
   if (['#000000', '#1e2740', '#e7eaf0', '#141416', '#ededf0'].includes(c)) return true;
+  const m = wlMain(); if (m && m.color === c) return true;
   const pc = doc && doc.pcol && wlHex(doc.pcol.text);
   return !!pc && pc === c;
 }
 function wlFmtAt(node, stop) {
-  let b = null, i = null, u = null, s = null, c = null, hl = null;
+  let b = null, i = null, u = null, s = null, c = null, hl = null, z = null, fn = null;
   for (let e = node.nodeType === 1 ? node : node.parentNode; e && e !== stop && e.nodeType === 1; e = e.parentNode) {
     const t = e.tagName, st = e.style;
     if (b == null) { if (t === 'B' || t === 'STRONG') b = true; else if (st && st.fontWeight) b = /^(bold|bolder|[6-9]00)$/.test(st.fontWeight); }
@@ -13762,16 +13995,20 @@ function wlFmtAt(node, stop) {
     if (s == null && (t === 'S' || t === 'STRIKE' || t === 'DEL' || /line-through/.test(td))) s = true;
     if (c == null && st && st.color) c = wlHex(st.color) || '';
     if (hl == null) { if (st && st.backgroundColor) hl = wlHex(st.backgroundColor) || ''; else if (t === 'MARK') hl = '#ffff00'; }
+    if (z == null && st && st.fontSize) { const m = /^([\d.]+)(pt|px)$/.exec(st.fontSize); z = m ? (m[2] === 'pt' ? +m[1] : +m[1] * 0.75) : ''; }
+    if (fn == null && st && st.fontFamily) fn = st.fontFamily.split(',')[0].replace(/["']/g, '').trim();
   }
   const out = [];
   if (b) out.push('b'); if (i) out.push('i'); if (u) out.push('u'); if (s) out.push('s');
   if (c && !wlInkish(c)) out.push('c=' + c);
   if (hl) out.push('h=' + hl);
-  return WordSync.fmt(out.join(';'));
+  if (z) out.push('z=' + z);
+  if (fn) out.push('f=' + fn);
+  return WordSync.relMain(out.join(';'), wlMain());
 }
 /* the text of a paragraph and its formatting as runs over its words */
 function wlRuns(el) {
-  const ps = wlPieces(el), raw = ps.map((p) => p.t).join(''), t = WordSync.clean(raw);
+  const ps = wlPieces(el), raw = ps.map((p) => p.t).join(''), t = wlClean(el, raw);
   if (t.length !== raw.length) return { t, r: undefined };   // can't line the letters up: no formatting
   const fAt = [];
   for (const p of ps) { const f = p.br ? '' : wlFmtAt(p.n, el); for (let k = 0; k < p.t.length; k++) fAt.push(f); }
@@ -13790,32 +14027,46 @@ function wlFmtEl(f) {      // the elements for one fmt: <span style="colour, hig
   let outer = null, inner = null;
   const add = (e) => { if (!outer) outer = e; else inner.append(e); inner = e; };
   const c = WordSync.fmtGet(f, 'c'), hl = WordSync.fmtGet(f, 'h');
-  if (c || hl) { const sp = document.createElement('span'); if (c) sp.style.color = c; if (hl) sp.style.backgroundColor = hl; add(sp); }
+  const z = WordSync.fmtGet(f, 'z'), fn = WordSync.fmtGet(f, 'f');
+  if (c || hl || z || fn) { const sp = document.createElement('span'); if (c) sp.style.color = c; if (hl) sp.style.backgroundColor = hl; if (z) sp.style.fontSize = z + 'pt'; if (fn) sp.style.fontFamily = wlFamily(fn); add(sp); }
   for (const [k, tag] of [['b', 'b'], ['i', 'i'], ['u', 'u'], ['s', 's']]) if (WordSync.fmtGet(f, k)) add(document.createElement(tag));
   return { outer, inner };
 }
-/* give a paragraph the formatting r (runs over its words): the old bold, colours… come off, the new go on; links,
-   tags, font sizes and everything else in the paragraph stay */
-function wlSetRuns(el, r) {
-  const want = JSON.stringify(WordSync.norm([{ k: 'p', t: wlText(el), r }])[0].r || null);
+/* give a paragraph (or a table cell) the formatting r (runs over its words): the old bold, colours, sizes, fonts… come
+   off, the new go on; links, tags and everything else in the paragraph stay */
+function wlSetRuns(el, r) { wlSetRuns0(el, r); wlLineSizes(el); }
+/* a line whose words all have the same size takes that size itself (like Word's paragraph mark), so its line is as high
+   as in Word and not as high as the page's main font */
+function wlLineSizes(el) {
+  const lines = el.tagName === 'TD' ? [...el.children].filter((c) => c.tagName === 'P') : [el];
+  for (const ln of lines) {
+    const { t, r } = wlRuns(ln), ws = WordSync.words(t), list = WordSync.perWord(r, ws.length).filter((f, i) => /\S/.test(ws[i]));
+    const zs = new Set(list.map((f) => WordSync.fmtGet(f, 'z') || 0)), z = zs.size === 1 ? [...zs][0] : 0;
+    const v = z ? z + 'pt' : '';
+    if ((ln.style.fontSize || '') !== v) { ln.style.fontSize = v; if (!ln.getAttribute('style')) ln.removeAttribute('style'); }
+  }
+}
+function wlSetRuns0(el, r) {
+  const want = JSON.stringify((el.tagName === 'TD' ? WordSync.norm([{ k: 'table', rows: [[wlText(el)]], cr: [[r || 0]] }])[0].cr : WordSync.norm([{ k: 'p', t: wlText(el), r }])[0].r) || null);
+  const wantR = el.tagName === 'TD' ? (JSON.parse(want) || [[0]])[0][0] || null : JSON.parse(want);
   const cur0 = wlRuns(el);
-  if (JSON.stringify(cur0.r || null) === want) return;
+  if (JSON.stringify(cur0.r || null) === JSON.stringify(wantR)) return;
   const raw = wlPieces(el).map((p) => p.t).join('');
-  if (WordSync.clean(raw).length !== raw.length) return;
+  if (wlClean(el, raw).length !== raw.length) return;
   const strip = (n) => {
     for (const c of [...n.childNodes]) {
       if (c.nodeType !== 1 || c.tagName === 'UL' || c.tagName === 'OL' || c.classList.contains('pgf')) continue;
       strip(c);
       if (/^(B|STRONG|I|EM|U|INS|S|STRIKE|DEL|MARK|FONT)$/.test(c.tagName)) { unwrap(c); continue; }
       if (c.tagName === 'SPAN') {
-        for (const pr of ['color', 'background-color', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line']) c.style.removeProperty(pr);
+        for (const pr of ['color', 'background-color', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'font-size', 'font-family']) c.style.removeProperty(pr);
         if (!c.getAttribute('style')) c.removeAttribute('style');
         if (!c.attributes.length) unwrap(c);
       }
     }
   };
   strip(el); el.normalize();
-  const t = cur0.t, ws = WordSync.words(t), list = WordSync.perWord(JSON.parse(want) || [], ws.length);
+  const t = cur0.t, ws = WordSync.words(t), list = WordSync.perWord(wantR || [], ws.length);
   const spans = []; let pos = 0;
   for (let k = 0; k < ws.length;) {
     const f = list[k]; let j = k, start = null, end = null, p2 = pos;
@@ -13835,6 +14086,72 @@ function wlSetRuns(el, r) {
     }
   }
   el.normalize();
+}
+/* a paragraph's spacing from Word (g, points): kept as data-wg (sent back unchanged) and shown with margins */
+function wlSpacing(el) { const v = el.getAttribute && el.getAttribute('data-wg'); return v ? v.split(',').map(Number) : undefined; }
+function wlSetSpacing(el, g) {
+  const v = g ? g.join(',') : '';
+  if ((el.getAttribute('data-wg') || '') === v) return;
+  for (const pr of ['margin-top', 'margin-bottom', 'margin-left', 'text-indent', 'line-height']) el.style.removeProperty(pr);
+  if (!g) el.removeAttribute('data-wg');
+  else {
+    el.setAttribute('data-wg', v);
+    const li = el.tagName === 'LI';
+    el.style.marginTop = g[0] + 'pt'; el.style.marginBottom = g[1] + 'pt';
+    if (!li && g[2]) el.style.marginLeft = g[2] + 'pt';
+    if (!li && g[3]) el.style.textIndent = g[3] + 'pt';
+    if (g[4]) el.style.lineHeight = String(Math.round(1.2 * g[4] * 100) / 100);
+  }
+  if (!el.getAttribute('style')) el.removeAttribute('style');
+}
+/* a table's look from Word (ts: column widths, cell padding, borders): kept as data-wts and drawn on the cells */
+function wlLook(tb) { try { return tb.dataset.wts ? JSON.parse(tb.dataset.wts) : undefined; } catch { return undefined; } }
+function wlSetLook(tb, ts) {
+  const v = ts ? JSON.stringify(ts) : '';
+  if ((tb.dataset.wts || '') === v) { wlCellLines(tb); return; }
+  if (ts) tb.dataset.wts = v; else delete tb.dataset.wts;
+  const w = ts && ts.w, sum = w ? w.reduce((a, x) => a + x, 0) : 0;
+  tb.style.width = w ? sum + 'pt' : '';
+  [...tb.rows].forEach((tr, ri) => [...tr.cells].forEach((td, ci) => {
+    td.style.width = w && ri === 0 && w[ci] ? w[ci] + 'pt' : '';
+    td.style.height = ts && ts.rh && ts.rh[ri] ? ts.rh[ri] + 'pt' : '';      // a cell's height is the row's least height
+    td.style.padding = ts && ts.pad ? ts.pad.map((x) => x + 'pt').join(' ') : '';
+    const b = ts && ts.bd && ts.bd[ri] && ts.bd[ri][ci];
+    ['Top', 'Right', 'Bottom', 'Left'].forEach((sd, k) => {
+      const x = b ? b.split('|')[k] : null;
+      td.style['border' + sd] = x == null ? '' : x ? x.split(' ')[0] + 'pt solid ' + x.split(' ')[1] : 'none';
+    });
+    if (!td.getAttribute('style')) td.removeAttribute('style');
+  }));
+  if (!tb.getAttribute('style')) tb.removeAttribute('style');
+  wlCellLines(tb);
+}
+/* the spacing of the lines in each cell (ts.cg), on the cell's paragraphs */
+function wlCellLines(tb) {
+  const ts = wlLook(tb), cg = ts && ts.cg;
+  [...tb.rows].forEach((tr, ri) => [...tr.cells].forEach((td, ci) => {
+    const g = cg && cg[ri] && cg[ri][ci] ? cg[ri][ci].split(',').map(Number) : null;
+    for (const p of td.children) {
+      if (p.tagName !== 'P') continue;
+      p.style.marginTop = g ? g[0] + 'pt' : ''; p.style.marginBottom = g ? g[1] + 'pt' : ''; p.style.lineHeight = g && g[2] ? String(Math.round(1.2 * g[2] * 100) / 100) : '';
+      if (!p.getAttribute('style')) p.removeAttribute('style');
+    }
+  }));
+}
+/* a cell's text (lines) and formatting: only what differs changes, so the cursor in the cell you type in stays */
+function wlSetCell(td, text, r) {
+  // each line is a paragraph in the cell (like Word); a cell of one line keeps its text nodes where they are
+  const old = wlText(td), blocks = [...td.children].filter((c) => c.tagName === 'P' || c.tagName === 'DIV');
+  const one = blocks.length === 1 && [...td.childNodes].every((n) => n === blocks[0] || (n.nodeType === 3 && !n.data.trim()));
+  if (old !== text || !one && !/\n/.test(text) || (blocks.length && blocks.length !== text.split('\n').length)) {
+    if (!/\n/.test(text) && !/\n/.test(old) && one) wlSetText(blocks[0], text);
+    else {
+      td.textContent = '';
+      for (const l of text.split('\n')) { const p = document.createElement('p'); if (l) p.textContent = l; else p.append(document.createElement('br')); td.append(p); }
+    }
+  }
+  wlSetRuns(td, r);
+  const tb = td.closest('table'); if (tb) wlCellLines(tb);
 }
 const wlCellColor = (td) => (td.style && wlHex(td.style.backgroundColor)) || '';
 function wlSetCellColor(td, c) { if (wlCellColor(td) === (c || '')) return; td.style.backgroundColor = c || ''; if (!td.getAttribute('style')) td.removeAttribute('style'); }
@@ -13911,7 +14228,7 @@ function wlBlocks() {
     for (const li of list.children) {
       if (li.tagName !== 'LI') continue;
       const { t, r } = wlRuns(li);
-      out.push({ el: li, p: { k: list.tagName === 'OL' ? 'ol' : 'li', t, a: wlAlign(li), r } });
+      out.push({ el: li, p: { k: list.tagName === 'OL' ? 'ol' : 'li', t, a: wlAlign(li), r, g: wlSpacing(li) } });
       for (const sub of li.children) if (sub.tagName === 'UL' || sub.tagName === 'OL') walkList(sub);
     }
   };
@@ -13920,11 +14237,13 @@ function wlBlocks() {
     for (const el of f.children) {
       const t = el.tagName;
       if (t === 'P' && el.classList.contains('wlock')) out.push({ el, p: { k: 'p', t: el.dataset.wt || '', lock: el.dataset.wlock } });
-      else if (t === 'TABLE' && el.classList.contains('wtable')) out.push({ el, p: { k: 'table', t: '', rows: [...el.rows].map((tr) => [...tr.cells].map((td) => wlText(td))), sh: [...el.rows].map((tr) => [...tr.cells].map(wlCellColor)) } });
-      else if (t === 'P' || t === 'BLOCKQUOTE' || t === 'PRE' || /^H[1-4]$/.test(t)) {
+      else if (t === 'TABLE' && el.classList.contains('wtable')) {
+        const cells = [...el.rows].map((tr) => [...tr.cells].map((td) => wlRuns(td)));
+        out.push({ el, p: { k: 'table', t: '', rows: cells.map((r) => r.map((c) => c.t)), cr: cells.map((r) => r.map((c) => c.r || 0)), sh: [...el.rows].map((tr) => [...tr.cells].map(wlCellColor)), ts: wlLook(el) } });
+      } else if (t === 'P' || t === 'BLOCKQUOTE' || t === 'PRE' || /^H[1-4]$/.test(t)) {
         const { t: tx, r } = wlRuns(el);
         if (!tx.trim() && el.querySelector('img')) continue;
-        out.push({ el, p: { k: t === 'H1' ? 'h1' : t === 'H2' ? 'h2' : (t === 'H3' || t === 'H4') ? 'h3' : 'p', t: tx, a: wlAlign(el), r } });
+        out.push({ el, p: { k: t === 'H1' ? 'h1' : t === 'H2' ? 'h2' : (t === 'H3' || t === 'H4') ? 'h3' : 'p', t: tx, a: wlAlign(el), r, g: wlSpacing(el) } });
       } else if (t === 'UL' || t === 'OL') walkList(el);
     }
   }
@@ -13971,6 +14290,13 @@ function wlApply(target) {
   const flows = view.surfaces.map((s) => s && s.L.flow).filter(Boolean);
   const touched = new Set();
   const flowOf = (el) => { const f = el && el.closest('.flow'); if (f) touched.add(+f.dataset.flow || 0); return f; };
+  // keep the text cursor where it is: Word echoes a change back right after you type, and rewriting the box you are in
+  // would send the cursor to the start (text then comes out reversed / pushed left). The box you are typing in keeps its
+  // own text until you pause (busy); the cursor is restored for every other change.
+  const act = document.activeElement, actEd = act && work.contains(act) && act.isContentEditable ? act : null;
+  const caret = actEd ? caretOffset(actEd) : null;
+  const busy = now() - (WL.lastType || 0) < 1300;
+  const typingIn = (el) => busy && actEd && (el === actEd || el.contains(actEd));
   for (const hk of WordSync.hunks(cur0, target)) {
     const A = blocks.slice(hk.a0, hk.a1), T = target.slice(hk.b0, hk.b1);
     const cls = (p) => (p.lock ? 'lock' : p.k === 'table' ? 'table' : 'text');
@@ -13982,9 +14308,10 @@ function wlApply(target) {
         used.add(b); flowOf(b.el);
         if (p.k === 'table' && WordSync.shape(b.p) === WordSync.shape(p)) {
           const cells = [...b.el.rows].map((tr) => [...tr.cells]);
-          p.rows.forEach((r, ri) => r.forEach((c, ci) => { if (b.p.rows[ri][ci] !== c) wlSetText(cells[ri][ci], c); wlSetCellColor(cells[ri][ci], (p.sh && p.sh[ri] && p.sh[ri][ci]) || ''); }));
+          p.rows.forEach((r, ri) => r.forEach((c, ci) => { if (!typingIn(cells[ri][ci])) wlSetCell(cells[ri][ci], c, p.cr && p.cr[ri] && p.cr[ri][ci]); wlSetCellColor(cells[ri][ci], (p.sh && p.sh[ri] && p.sh[ri][ci]) || ''); }));
+          wlSetLook(b.el, p.ts);
           prev = b.el;
-        } else if (b.p.k === p.k && p.k !== 'table') { wlSetText(b.el, p.t); if (!p.lock) { wlSetRuns(b.el, p.r); wlSetAlign(b.el, p.a); } prev = b.el; }
+        } else if (b.p.k === p.k && p.k !== 'table') { if (!typingIn(b.el)) { wlSetText(b.el, p.t); if (!p.lock) { wlSetRuns(b.el, p.r); wlSetAlign(b.el, p.a); wlSetSpacing(b.el, p.g); } } prev = b.el; }
         else { const el = wlInsertAfter(b.el, p, flows); wlRemove(b.el); prev = el; }
       } else prev = wlInsertAfter(prev, p, flows);
       flowOf(prev);
@@ -13996,6 +14323,7 @@ function wlApply(target) {
   for (const i of idx) view.syncFlow(i);
   if (view.kind === 'a4') { for (const i of idx) if (view.flowEl(i)) view.reflow(i, 'deleteContentBackward'); }
   else if (view.kind === 'endless') view.layoutEndless();
+  if (actEd && caret != null && actEd.isConnected && document.activeElement !== actEd) { try { actEd.focus({ preventScroll: true }); setCaretOffset(actEd, caret); } catch {} }
   doc.mu = now(); saveDoc('main'); scheduleOutline(); updateGhostCaret();
 }
 function wlMakeEl(p) {
@@ -14003,10 +14331,12 @@ function wlMakeEl(p) {
     const tb = h('tbody');
     p.rows.forEach((r, ri) => {
       const tr = h('tr');
-      r.forEach((c, ci) => { const td = h('td', { contenteditable: 'true' }); if (c) td.textContent = c; else td.append(document.createElement('br')); const col = p.sh && p.sh[ri] && p.sh[ri][ci]; if (col) td.style.backgroundColor = col; tr.append(td); });
+      r.forEach((c, ci) => { const td = h('td', { contenteditable: 'true' }); td.append(document.createElement('br')); wlSetCell(td, c, p.cr && p.cr[ri] && p.cr[ri][ci]); const col = p.sh && p.sh[ri] && p.sh[ri][ci]; if (col) td.style.backgroundColor = col; tr.append(td); });
       tb.append(tr);
     });
-    return h('table', { class: 'wtable', contenteditable: 'false' }, tb);
+    const tbl = h('table', { class: 'wtable', contenteditable: 'false' }, tb);
+    wlSetLook(tbl, p.ts);
+    return tbl;
   }
   if (p.lock) {
     const el = h('p', { class: 'wlock', 'data-wlock': p.lock, 'data-wt': p.t, contenteditable: 'false' });
@@ -14017,6 +14347,7 @@ function wlMakeEl(p) {
   if (p.t) el.textContent = p.t; else el.append(document.createElement('br'));
   if (p.r) wlSetRuns(el, p.r);
   if (p.a) wlSetAlign(el, p.a);
+  if (p.g) wlSetSpacing(el, p.g);
   return el;
 }
 function wlSplitListAfter(li) {   // the list items after li go into a new list right after li's list
@@ -15064,6 +15395,686 @@ function settingsModal() {
   const m = modal({ title: 'Settings', body: [body], actions: [{ label: 'Done', kind: 'primary' }] });
 }
 $('#helpBtn').after(h('button', { class: 'btn ghost', id: 'settingsBtn', onclick: settingsModal }, svg('cog'), 'Settings'));
+/* ================= Blender link (the app side) =================
+   A Blender window is a 3D window (m3d) with `bl: {}`: its objects come live from Blender through the Cortex Scribe
+   add-on (blender-addon/, BlenderBridge in 11b_platform.js, ARCHITECTURE.md 2f), so it has everything a 3D window has
+   (camera-angle windows, spin, X-ray, screenshots, recordings, notes with arrows, expand, the menu for several windows)
+   plus Blender's own: click to select (Shift adds), tools to move, turn and resize the chosen objects (G, R, S like
+   in Blender), add, colour, duplicate, hide and delete objects, look through Blender's cameras (a window per camera,
+   turning it moves the camera), follow Blender's view both ways, play the animation, render a picture onto the page,
+   undo in Blender and let the AI write a Blender script (shown before it runs). The Blender tab in the ribbon has the
+   same, plus connecting, sending a Cortex Scribe 3D model to Blender and downloading the add-on.
+   Fields on a Blender window: bl { only?: [names] (only these objects), arr?: 'explode' | 'row' | 'grid' },
+   blFollow (follows Blender's view), blCam (looks through this Blender camera). The geometry is not saved with the
+   page (it lives in Blender); the window keeps a snapshot (src) for when Blender isn't open. */
+const BL = { conn: null, state: 'off', err: '', info: null, objs: new Map(), sel: new Set(), act: null, view: null, frame: null, sid: 0, got: false,
+  reqs: new Map(), nextId: 1, tries: 0, timer: 0, tools: new Map(), dragging: new Set(), dragUntil: 0, hover: null, lastSend: 0 };
+const blWanted = () => BlenderBridge.available && (prefs.get('blenderUsed', false) || objList((o) => !!o.bl).length > 0);
+
+/* ---- connection ---- */
+async function blConnect(force) {
+  if (!BlenderBridge.available || BL.conn || BL.starting) return;
+  if (!force && !blWanted()) return;
+  if (!prefs.get('blenderCode', '')) { BL.state = 'code'; blRefresh(); return; }
+  BL.starting = true;
+  const ok = await v3Init();
+  BL.starting = false;
+  if (!ok) { BL.state = 'no3d'; blRefresh(); return; }
+  if (BL.conn) return;
+  clearTimeout(BL.timer);
+  BL.state = 'connecting'; blRefresh();
+  BL.conn = BlenderBridge.connect({
+    open() { BL.tries = 0; BL.conn.send({ type: 'hello', code: prefs.get('blenderCode', ''), app: 'Cortex Scribe' }); },
+    message: blMessage,
+    close(wasOpen) {
+      BL.conn = null;
+      for (const r of BL.reqs.values()) r.reject(new Error('Blender closed the link.'));
+      BL.reqs.clear();
+      blClearScene();
+      if (BL.state !== 'code') BL.state = 'nobridge';
+      blRefresh();
+      if (BL.state !== 'code' && blWanted()) BL.timer = setTimeout(() => blConnect(), Math.min(15000, 2000 * ++BL.tries));
+    },
+  });
+}
+function blDisconnect() { clearTimeout(BL.timer); prefs.set('blenderUsed', false); if (BL.conn) BL.conn.close(); BL.state = 'off'; blRefresh(); }
+/* send a request; resolves with Blender's answer ({ ok, … }) */
+function blAsk(m, timeout = 20000) {
+  if (!BL.conn || BL.state !== 'on') return Promise.reject(new Error('Blender isn’t connected. Open Blender with the Cortex Scribe add-on, then Blender tab → Connect.'));
+  const id = BL.nextId++;
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => { BL.reqs.delete(id); reject(new Error('Blender didn’t answer in time.')); }, timeout);
+    BL.reqs.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (e) => { clearTimeout(t); reject(e); } });
+    BL.conn.send({ ...m, id });
+  });
+}
+const blSend = (m) => { if (BL.conn && BL.state === 'on') BL.conn.send(m); };
+function blMessage(m) {
+  if (m.type === 'welcome') { BL.state = 'on'; BL.info = m; BL.err = ''; prefs.set('blenderUsed', true); blRefresh(); }
+  else if (m.type === 'error') {
+    if (m.why === 'code') { prefs.set('blenderCode', ''); BL.state = 'code'; BL.err = 'That code didn’t match. Look at the Cortex Scribe tab in Blender’s sidebar (press N in the 3D View).'; }
+    else BL.err = m.msg || 'Blender refused the link.';
+    blRefresh();
+  } else if (m.type === 'done') {
+    const r = BL.reqs.get(m.id); if (!r) return; BL.reqs.delete(m.id);
+    if (m.ok) r.resolve(m); else r.reject(new Error(m.msg || 'Blender couldn’t do that.'));
+  } else if (m.type === 'scene') {
+    blClearScene();
+    BL.info = { ...(BL.info || {}), ...m, objects: undefined }; BL.sid = m.sid || BL.sid + 1; BL.got = true;
+    for (const e of m.objects || []) blAddObj(e);
+    BL.sel = new Set((m.objects || []).filter((e) => e.sel).map((e) => e.n)); BL.act = m.act || null;
+    BL.frame = { frame: m.frame, fstart: m.fstart, fend: m.fend, playing: !!m.playing };
+    blHighlight(); blCamsFollow(); blRedraw(true); blRefresh(); blSnapshotSoon();
+  } else if (m.type === 'add') { for (const e of m.objects || []) blAddObj(e); blHighlight(); blRedraw(true); blRefresh(); blSnapshotSoon(); }
+  else if (m.type === 'del') { for (const n of m.names || []) blDropObj(n); blRedraw(true); blRefresh(); blSnapshotSoon(); }
+  else if (m.type === 'xf') {
+    const hold = now() < BL.dragUntil;
+    for (const [n, mat] of m.objs || []) { const ob = BL.objs.get(n); if (!ob || (hold && BL.dragging.has(n))) continue; blSetMatrix(ob, mat); }
+    blCamsFollow(); blRedraw(); blSnapshotSoon();
+  } else if (m.type === 'vis') { for (const [n, v] of m.objs || []) { const ob = BL.objs.get(n); if (ob) ob.e.vis = !!v; } blRedraw(true); blSnapshotSoon(); }
+  else if (m.type === 'geo') { const ob = BL.objs.get(m.n); if (ob) { blSetGeo(ob, m.geo); blHighlight(); blRedraw(); blSnapshotSoon(); } }
+  else if (m.type === 'sel') { BL.sel = new Set(m.sel || []); BL.act = m.act || null; blHighlight(); blRedraw(); blRefreshBars(); }
+  else if (m.type === 'frame') { BL.frame = { frame: m.frame, fstart: m.fstart, fend: m.fend, playing: !!m.playing }; blRefreshBars(); if (rtab === 'blender') blRibbonFrame(); }
+  else if (m.type === 'view') { BL.view = m; if (now() - BL.lastSend > 400) for (const { v } of blWindows((o) => o.blFollow)) v.setCam(m); }
+}
+
+/* ---- the scene: one THREE group per Blender object (outer: moved by the window's arrangement; node: Blender's matrix) ---- */
+function b64f32(s) { const bin = atob(s || ''); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Float32Array(u.buffer, 0, u.length >> 2); }
+function blAddObj(e) {
+  if (!V3.T || !e || !e.n) return;
+  blDropObj(e.n);
+  const T = V3.T, outer = new T.Group(), node = new T.Group();
+  outer.userData.model = true; outer.userData.bl = e.n; outer.visible = false;
+  node.matrixAutoUpdate = false; outer.add(node);
+  const sc = { parts: [], bl: e.n };
+  V3.cache.set(sc, outer); V3.scene.add(outer);
+  const ob = { e, outer, node, sc, meshes: [], box: null };
+  BL.objs.set(e.n, ob);
+  blSetMatrix(ob, e.m);
+  if (e.geo) blSetGeo(ob, e.geo);
+}
+function blDropObj(n) {
+  const ob = BL.objs.get(n); if (!ob) return;
+  BL.objs.delete(n); BL.sel.delete(n);
+  V3.scene.remove(ob.outer); V3.cache.delete(ob.sc);
+  for (const me of ob.meshes) { me.geometry.dispose(); me.material.dispose(); }
+}
+function blClearScene() { for (const n of [...BL.objs.keys()]) blDropObj(n); BL.got = false; blRedraw(true); }
+function blSetMatrix(ob, m) { if (!Array.isArray(m) || m.length !== 16) return; ob.e.m = m; ob.node.matrix.fromArray(m); ob.node.matrixWorldNeedsUpdate = true; ob.box = null; }
+function blSetGeo(ob, g) {
+  const T = V3.T;
+  for (const me of ob.meshes) { ob.node.remove(me); me.geometry.dispose(); me.material.dispose(); }
+  ob.meshes = []; ob.box = null; ob.outer.userData.xray = undefined; ob.e.geo = g ? { tris: g.tris, big: !!g.big } : null;
+  if (!g) return;
+  const matOf = (mt) => { mt = mt || {}; const op = mt.op == null ? 1 : clamp(+mt.op, 0.02, 1); const mat = new T.MeshStandardMaterial({ color: new T.Color(/^#[0-9a-f]{6}$/i.test(mt.c || '') ? mt.c : '#cccccc'), metalness: clamp(+mt.metal || 0, 0, 1), roughness: clamp(mt.rough == null ? 0.5 : +mt.rough, 0, 1), transparent: op < 1, opacity: op, side: T.DoubleSide }); return { mat, op }; };
+  const add = (geom, mt) => { const { mat, op } = matOf(mt); const me = new T.Mesh(geom, mat); me.userData.op = op; me.userData.bl = ob.e.n; ob.node.add(me); ob.meshes.push(me); };
+  if (g.big) {         // too many triangles: its bounding box stands in for it
+    const bb = g.bb || []; if (bb.length !== 8) return;
+    const mn = [0, 1, 2].map((i) => Math.min(...bb.map((p) => p[i]))), mx = [0, 1, 2].map((i) => Math.max(...bb.map((p) => p[i])));
+    const geom = new T.BoxGeometry(Math.max(1e-3, mx[0] - mn[0]), Math.max(1e-3, mx[1] - mn[1]), Math.max(1e-3, mx[2] - mn[2]));
+    geom.translate((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
+    add(geom, { ...(g.mats || [])[0], op: 0.5 });
+    return;
+  }
+  if (!g.p) return;
+  const pos = b64f32(g.p), nor = b64f32(g.nm);
+  const groups = Array.isArray(g.g) && g.g.length ? g.g : [[0, pos.length / 3, 0]];
+  for (const [start, count, mi] of groups) {
+    if (!(count > 0)) continue;
+    const geom = new T.BufferGeometry();
+    geom.setAttribute('position', new T.BufferAttribute(pos.subarray(start * 3, (start + count) * 3), 3));
+    if (nor.length === pos.length) geom.setAttribute('normal', new T.BufferAttribute(nor.subarray(start * 3, (start + count) * 3), 3)); else geom.computeVertexNormals();
+    geom.computeBoundingSphere();
+    add(geom, (g.mats || [])[mi] || (g.mats || [])[0]);
+  }
+}
+/* Blender's selection shows as an orange glow (the active object a little brighter), like Blender's outline */
+function blHighlight() {
+  for (const ob of BL.objs.values()) {
+    const on = BL.sel.has(ob.e.n), act = on && BL.act === ob.e.n;
+    for (const me of ob.meshes) if (me.material.emissive) { me.material.emissive.setHex(on ? 0xff7a1a : 0x000000); me.material.emissiveIntensity = act ? 0.55 : on ? 0.35 : 0; }
+  }
+}
+/* an object's box in the scene (Blender's matrix, without the window's arrangement) */
+function blBox(ob) {
+  if (ob.box) return ob.box;
+  const T = V3.T, b = new T.Box3();
+  for (const me of ob.meshes) { if (!me.geometry.boundingBox) me.geometry.computeBoundingBox(); b.union(me.geometry.boundingBox.clone().applyMatrix4(ob.node.matrix)); }
+  ob.box = b; return b;
+}
+
+/* ---- Blender windows ---- */
+const blRoot = (o) => (!o ? null : o.bl ? o : o.camOf && doc && doc.objs[o.camOf] && doc.objs[o.camOf].bl ? doc.objs[o.camOf] : null);
+function blWindows(filter) {
+  const out = [];
+  for (const o of objList((x) => x.t === 'm3d' && !!blRoot(x))) { if (filter && !filter(o)) continue; const el = findObjEl(o.id); if (el && el._w3 && el._w3.view) out.push({ o, el, v: el._w3.view }); }
+  return out;
+}
+function blRedraw(refitEmpty) {
+  for (const { v } of blWindows()) v.draw();
+  if (expandedWin && expandedWin.view && doc && blRoot(doc.objs[expandedWin.id])) expandedWin.view.draw();
+}
+function blItems(o, xr) {
+  if (BL.state !== 'on' || !BL.got || !V3.T) return null;
+  const only = Array.isArray(o.bl && o.bl.only) && o.bl.only.length ? new Set(o.bl.only) : null;
+  const list = [...BL.objs.values()].filter((ob) => ob.meshes.length && ob.e.vis && (!only || only.has(ob.e.n)));
+  const off = blArrange(o, list);
+  return list.map((ob) => ({ scene: ob.sc, pos: off.get(ob.e.n) || [0, 0, 0], key: 'b', xray: xr }));
+}
+/* Pieces → Arrange for a Blender window: the objects moved apart in this window only (Blender keeps them where they are) */
+function blArrange(o, list) {
+  const out = new Map(), k = o.bl && o.bl.arr; if (!k || list.length < 2) return out;
+  const T = V3.T, boxes = list.map((ob) => [ob, blBox(ob)]).filter(([, b]) => !b.isEmpty());
+  const all = new T.Box3(); for (const [, b] of boxes) all.union(b);
+  const c = all.getCenter(new T.Vector3()), size = all.getSize(new T.Vector3()), gap = Math.max(size.x, size.z) * 0.15 + 0.2;
+  if (k === 'explode') {
+    for (const [ob, b] of boxes) { const d = b.getCenter(new T.Vector3()).sub(c); if (d.length() < 1e-3) d.set(0, 1, 0).multiplyScalar(size.y * 0.3); out.set(ob.e.n, [d.x * 0.9, d.y * 0.9, d.z * 0.9]); }
+  } else {
+    const sorted = boxes.slice().sort((a, b) => a[0].e.n.localeCompare(b[0].e.n));
+    const cols = k === 'row' ? sorted.length : Math.ceil(Math.sqrt(sorted.length));
+    let x = 0, z = 0, rowD = 0; const cell = Math.max(...sorted.map(([, b]) => { const s = b.getSize(new T.Vector3()); return Math.max(s.x, s.z); })) + gap;
+    sorted.forEach(([ob, b], i) => {
+      if (i && i % cols === 0) { x = 0; z += rowD + gap; rowD = 0; }
+      const s = b.getSize(new T.Vector3()), bc = b.getCenter(new T.Vector3());
+      const tx = k === 'row' ? x + s.x / 2 : (i % cols) * cell, tz = k === 'row' ? 0 : z;
+      out.set(ob.e.n, [tx - bc.x, all.min.y - b.min.y, tz - bc.z]);
+      x += s.x + gap; rowD = Math.max(rowD, s.z);
+    });
+  }
+  return out;
+}
+function blViewKey(id) { const o = doc && doc.objs[id], r = blRoot(o); return r ? 'bl:' + BL.sid + ':' + (BL.objs.size ? 1 : 0) + ':' + JSON.stringify((r.bl && r.bl.only) || '') : null; }
+const blTool = (id) => BL.tools.get(id) || 'view';
+function blSetTool(id, t) { BL.tools.set(id, t); blRefreshBars(); }
+
+/* picking: the Blender object under a point of a window */
+function blPick(v, e) {
+  const rc = v.ray(e.clientX, e.clientY); if (!rc) return null;
+  V3.scene.updateMatrixWorld(true);
+  const meshes = []; for (const ob of BL.objs.values()) if (ob.outer.visible) meshes.push(...ob.meshes);
+  const hit = rc.intersectObjects(meshes, false)[0];
+  return hit ? { name: hit.object.userData.bl, point: hit.point, rc } : { name: null, point: null, rc };
+}
+function blClick(id, e, v) {
+  const o = doc && doc.objs[id]; if (!blRoot(o) || BL.state !== 'on' || (cur && cur.ro)) return;
+  const p = blPick(v, e); if (!p) return;
+  if (e.shiftKey) { if (!p.name) return; if (BL.sel.has(p.name)) BL.sel.delete(p.name); else { BL.sel.add(p.name); BL.act = p.name; } blSend({ type: 'select', names: [p.name], mode: 'toggle' }); }
+  else { BL.sel = new Set(p.name ? [p.name] : []); BL.act = p.name; blSend({ type: 'select', names: p.name ? [p.name] : [], mode: 'set' }); }
+  blHighlight(); blRedraw(); blRefreshBars();
+}
+/* the Move, Turn and Size tools: drag the chosen objects (or the one under the pointer); Blender follows live */
+function blToolDown(id, e, v) {
+  const o = doc && doc.objs[id]; if (!blRoot(o) || BL.state !== 'on' || (cur && cur.ro)) return null;
+  const tool = blTool(id); if (tool === 'view') return null;
+  const T = V3.T, p = blPick(v, e); if (!p) return null;
+  if (p.name && !BL.sel.has(p.name)) { BL.sel = new Set([p.name]); BL.act = p.name; blSend({ type: 'select', names: [p.name], mode: 'set' }); blHighlight(); }
+  const names = [...BL.sel].filter((n) => BL.objs.has(n)); if (!names.length) return null;
+  const st0 = names.map((n) => ({ n, m0: new T.Matrix4().fromArray(BL.objs.get(n).e.m) }));
+  const pivot = new T.Vector3(); for (const s of st0) pivot.add(new T.Vector3().setFromMatrixPosition(s.m0)); pivot.divideScalar(st0.length);
+  const camPos = new T.Vector3(), fwd = new T.Vector3();
+  p.rc.camera.getWorldPosition(camPos); p.rc.camera.getWorldDirection(fwd);
+  const plane = new T.Plane().setFromNormalAndCoplanarPoint(fwd.clone(), pivot);
+  const start = p.rc.ray.intersectPlane(plane, new T.Vector3()) || pivot.clone();
+  const x0 = e.clientX, y0 = e.clientY;
+  BL.dragging = new Set(names);
+  let sendT = 0;
+  const apply = (final) => {
+    const objs = st0.map((s) => { const ob = BL.objs.get(s.n); return ob ? [s.n, ob.e.m] : null; }).filter(Boolean);
+    if (final || now() - sendT > 40) { sendT = now(); blSend({ type: 'xform', objs, undo: !!final }); }
+  };
+  return {
+    move(ev, vv) {
+      let M;
+      if (tool === 'move') {
+        const rc = vv.ray(ev.clientX, ev.clientY); if (!rc) return;
+        const pt = rc.ray.intersectPlane(plane, new T.Vector3()); if (!pt) return;
+        const d = pt.sub(start); M = new T.Matrix4().makeTranslation(d.x, d.y, d.z);
+      } else {
+        const toP = new T.Matrix4().makeTranslation(pivot.x, pivot.y, pivot.z), fromP = new T.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z);
+        const r = tool === 'turn' ? new T.Matrix4().makeRotationAxis(fwd.clone().normalize(), -(ev.clientX - x0) * 0.012)
+          : (() => { const f = clamp(Math.exp(-(ev.clientY - y0) * 0.006 + (ev.clientX - x0) * 0.004), 0.02, 50); return new T.Matrix4().makeScale(f, f, f); })();
+        M = toP.multiply(r).multiply(fromP);
+      }
+      for (const s of st0) { const ob = BL.objs.get(s.n); if (ob) blSetMatrix(ob, new T.Matrix4().multiplyMatrices(M, s.m0).toArray()); }
+      BL.dragUntil = now() + 800; blRedraw(); apply(false);
+    },
+    up(ev, vv, moved) { if (moved) apply(true); BL.dragUntil = now() + 700; setTimeout(() => { if (now() >= BL.dragUntil) BL.dragging.clear(); }, 800); blRefreshBars(); },
+    cancel() { for (const s of st0) { const ob = BL.objs.get(s.n); if (ob) blSetMatrix(ob, s.m0.toArray()); } blRedraw(); },
+  };
+}
+/* the window's view turned by hand: send it to Blender (Follow Blender's view) or move the Blender camera it looks through */
+function blTurned(id, v) {
+  const o = doc && doc.objs[id]; if (!blRoot(o) || BL.state !== 'on' || !v.st.tgt) return;
+  const orbit = { th: v.st.th, ph: v.st.ph, dist: v.st.dist, tgt: [v.st.tgt.x, v.st.tgt.y, v.st.tgt.z] };
+  let msg;
+  if (o.blCam && BL.objs.has(o.blCam)) {
+    const m = blCamMatrix(orbit), ob = BL.objs.get(o.blCam);
+    blSetMatrix(ob, m); BL.dragging = new Set([o.blCam]); BL.dragUntil = now() + 600;
+    msg = { type: 'xform', objs: [[o.blCam, m]], undo: false };
+    clearTimeout(BL.camUndo); BL.camUndo = setTimeout(() => { const x = BL.objs.get(o.blCam); if (x) blSend({ type: 'xform', objs: [[o.blCam, x.e.m]], undo: true }); }, 700);
+    blRedraw();
+  } else if (o.blFollow) msg = { type: 'view', ...orbit };
+  if (!msg) return;
+  // at most every 50 ms, and always the last one
+  BL.turnMsg = msg; BL.lastSend = now();
+  if (!BL.turnT) BL.turnT = setTimeout(() => { BL.turnT = 0; if (BL.turnMsg) blSend(BL.turnMsg); BL.turnMsg = null; }, 50);
+}
+
+/* ---- Blender's cameras: a camera's matrix ↔ the orbit of a window (tgt in front of the camera, at the scene's middle) ---- */
+function blSceneCenter() {
+  const T = V3.T, b = new T.Box3();
+  for (const ob of BL.objs.values()) if (ob.meshes.length && ob.e.vis) b.union(blBox(ob));
+  return b.isEmpty() ? new T.Vector3(0, 0.5, 0) : b.getCenter(new T.Vector3());
+}
+function blCamOrbit(ob) {
+  const T = V3.T, m = ob.e.m, eye = new T.Vector3(m[12], m[13], m[14]);
+  const back = new T.Vector3(m[4], m[5], m[6]).normalize();     // Blender's camera looks down its own -Z: that is -Y here (see the add-on's to_three)
+  const fwd = back.clone().negate(), c = blSceneCenter();
+  let d = c.clone().sub(eye).dot(fwd); if (!(d > 0.3)) d = 5;
+  const tgt = eye.clone().add(fwd.clone().multiplyScalar(d));
+  return { th: Math.atan2(back.x, back.z), ph: Math.acos(clamp(back.y, -1, 1)), dist: d, tgt: [tgt.x, tgt.y, tgt.z], fov: ob.e.cam ? ob.e.cam.fovy : 0 };
+}
+function blCamMatrix(orbit) {      // the other way: a camera at the orbit's eye looking at its target (matrix as the add-on expects it)
+  const T = V3.T, tgt = new T.Vector3(...orbit.tgt);
+  const back = new T.Vector3(Math.sin(orbit.ph) * Math.sin(orbit.th), Math.cos(orbit.ph), Math.sin(orbit.ph) * Math.cos(orbit.th)).normalize();
+  const eye = tgt.clone().add(back.clone().multiplyScalar(orbit.dist));
+  const right = new T.Vector3(0, 1, 0).cross(back); if (right.length() < 1e-6) right.set(1, 0, 0); right.normalize();
+  const up = back.clone().cross(right).normalize();
+  return new T.Matrix4().makeBasis(right, back, up.negate()).setPosition(eye).toArray();
+}
+const blCameras = () => [...BL.objs.values()].filter((ob) => ob.e.t === 'CAMERA').map((ob) => ob.e.n).sort();
+function blCamsFollow() {
+  const busy = now() < BL.dragUntil;
+  for (const { o, v } of blWindows((x) => !!x.blCam)) { const ob = BL.objs.get(o.blCam); if (ob && !(busy && BL.dragging.has(o.blCam))) v.setCam(blCamOrbit(ob)); }
+}
+function blLookThrough(id, cam) {
+  const o = doc && doc.objs[id]; if (!o || cur.ro) return;
+  if (cam) { o.blCam = cam; delete o.blFollow; } else { delete o.blCam; const v = w3View(id); if (v) v.refit(); }
+  changed(o); saveDoc('main'); blCamsFollow(); blRefreshBars();
+}
+function blCamWindow(id, cam) {
+  const o = doc && doc.objs[id]; if (!o || cur.ro) return;
+  const rootId = blRoot(o) ? blRoot(o).id : id, root = doc.objs[rootId];
+  pushUndo();
+  const n = addObj({ t: 'm3d', name: cam, camOf: rootId, blCam: cam, w: o.w, h: o.h, sc: o.sc, x: Math.round(o.x + o.w + 60 * (o.sc || 1)), y: o.y, sh: o.sh, lay: o.lay, src: root.src });
+  addObj({ t: 'conn', a: { id: o.id }, b: { id: n.id }, cs: 'curve', ar: 'end', dash: true, label: cam, sh: o.sh, sw: round1(2 * (o.sc || 1)) });
+  view.renderAll(); saveDoc('main');
+  const s = view.kind === 'a4' ? view.surf(o.sh || 0) : view.surf(0);
+  selectOnly(s, [n.id]); blCamsFollow();
+  if (view.kind === 'board') view.centerOn(n.x + n.w / 2, n.y + n.h / 2);
+  toast('A window looking through Blender’s camera “' + cam + '”. Turn it to move the camera in Blender.');
+}
+function blFollow(id, on) {
+  const o = doc && doc.objs[id]; if (!o || cur.ro) return;
+  if (on) { o.blFollow = true; delete o.blCam; } else delete o.blFollow;
+  changed(o); saveDoc('main');
+  if (on && BL.view) { const v = w3View(id); if (v) v.setCam(BL.view); }
+  if (on && !BL.view && BL.state === 'on') toast('This window follows Blender’s view as soon as Blender shows a 3D View. Turning this window turns Blender’s view too.');
+  blRefreshBars();
+}
+async function blViewToBlender(id) {
+  const v = w3View(id); if (!v || !v.st.tgt) return;
+  try { const r = await blAsk({ type: 'view', th: v.st.th, ph: v.st.ph, dist: v.st.dist, tgt: [v.st.tgt.x, v.st.tgt.y, v.st.tgt.z] }); toast(r.viewport ? 'Blender’s 3D View now looks from here.' : 'Blender has no 3D View open to show it in.'); } catch (e) { toast(e.message); }
+}
+
+/* ---- doing things in Blender ---- */
+const BL_ADD = [['cube', 'Cube'], ['sphere', 'Sphere'], ['ico', 'Ico sphere'], ['cylinder', 'Cylinder'], ['cone', 'Cone'], ['torus', 'Torus'], ['plane', 'Plane'], ['monkey', 'Monkey']];
+async function blAdd(kind) {
+  try { const r = await blAsk({ type: 'add', kind }); toast('Added “' + (r.name || kind) + '” in Blender.'); } catch (e) { toast(e.message); }
+}
+const blSelNames = () => [...BL.sel].filter((n) => BL.objs.has(n));
+function blNeedSel() { const n = blSelNames(); if (!n.length) toast('Click an object in the Blender window first (Shift + click for more).'); return n.length ? n : null; }
+async function blDo(m, okText) { try { const r = await blAsk(m); if (okText) toast(typeof okText === 'function' ? okText(r) : okText); return r; } catch (e) { toast(e.message); return null; } }
+const blDelete = () => { const n = blNeedSel(); if (n) blDo({ type: 'delete', names: n }, n.length === 1 ? '“' + n[0] + '” deleted in Blender (Undo in Blender brings it back).' : n.length + ' objects deleted in Blender.'); };
+const blDuplicate = () => { const n = blNeedSel(); if (n) blDo({ type: 'duplicate', names: n }, 'Duplicated in Blender.'); };
+const blHide = () => { const n = blNeedSel(); if (n) blDo({ type: 'hide', names: n, on: true }, 'Hidden in Blender (Show all brings them back).'); };
+const blColor = (anchor) => { const n = blNeedSel(); if (!n) return; openPalette(anchor, (c) => { if (c) blDo({ type: 'color', names: n, c: c.toLowerCase() }); }, { label: 'Colour for the chosen objects' }); };
+async function blRename() {
+  const n = blNeedSel(); if (!n) return;
+  const inp = h('input', { class: 'field', value: n[0], maxlength: 60, 'aria-label': 'New name' });
+  modal({ title: 'Rename “' + n[0] + '” in Blender', body: [inp], actions: [{ label: 'Cancel' }, { label: 'Rename', kind: 'primary', fn: () => { const to = inp.value.trim(); if (to && to !== n[0]) blDo({ type: 'rename', name: n[0], to }, (r) => 'Renamed to “' + r.name + '”.'); } }] });
+  setTimeout(() => inp.select(), 50);
+}
+const blUndo = (redo) => blDo({ type: redo ? 'redo' : 'undo' }, redo ? 'Redone in Blender.' : 'Undone in Blender.');
+const blPlay = () => blSend({ type: 'play', on: !(BL.frame && BL.frame.playing) });
+const blFrame = (f) => blSend({ type: 'frame', frame: f });
+/* render with Blender's camera and put the picture on the page (next to the window it came from) */
+async function blRender(quality, id) {
+  if (!cur || cur.ro) return;
+  toast(quality === 'full' ? 'Blender is rendering (full quality). This can take a while…' : 'Blender is rendering a quick picture…');
+  let r; try { r = await blAsk({ type: 'render', quality }, quality === 'full' ? 15 * 60000 : 5 * 60000); } catch (e) { toast(e.message); return; }
+  const url = 'data:image/png;base64,' + r.png, src = await storeBlobSrc(dataURLtoBlob(url), url);
+  const w = Math.min(520, r.w || 480), hh = Math.round(w * (r.h || 270) / (r.w || 480));
+  const o = id && doc.objs[id];
+  if (o) { pushUndo(); const ob = addObj({ t: 'image', src, alt: 'Render from Blender (' + (r.camera || 'camera') + ')', w, h: hh, x: Math.round(o.x), y: Math.round(o.y + o.h + 24), sh: o.sh, lay: 'front' }); view.renderAll(); saveDoc('main'); const s = view.kind === 'a4' ? view.surf(o.sh || 0) : view.surf(0); selectOnly(s, [ob.id]); }
+  else insertObj({ t: 'image', src, alt: 'Render from Blender', w, h: hh });
+  toast('Render from Blender’s camera “' + (r.camera || '') + '” added to the page.');
+}
+/* a Cortex Scribe 3D model (a 3D window, or one from the 3D studio) goes to Blender: every part becomes a mesh object */
+async function blSendModel(items, name) {
+  if (!(await v3Init()) || !items || !items.length) return;
+  showOnly(items); V3.scene.updateMatrixWorld(true);
+  const meshes = []; let i = 0;
+  const enc = (f32) => { const u = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength); let s = ''; for (let k = 0; k < u.length; k += 0x8000) s += String.fromCharCode.apply(null, u.subarray(k, k + 0x8000)); return btoa(s); };
+  for (const it of items) {
+    const g = groupFor(it.scene), parts = (it.scene && it.scene.parts) || [];
+    g.traverse((me) => {
+      if (!me.isMesh || !me.geometry) return;
+      const geom = me.geometry.index ? me.geometry.toNonIndexed() : me.geometry;
+      const pos = geom.attributes.position.array, p = parts[me.parent ? me.parent.children.indexOf(me) : i] || {};
+      meshes.push({ n: String(p.name || (name || 'Part') + ' ' + (++i)).slice(0, 60), p: enc(pos instanceof Float32Array ? pos : new Float32Array(pos)), m: me.matrixWorld.toArray(), mat: { c: '#' + me.material.color.getHexString(), metal: me.material.metalness, rough: me.material.roughness, op: me.userData.op == null ? 1 : me.userData.op } });
+      if (geom !== me.geometry) geom.dispose();
+    });
+  }
+  if (!meshes.length) { toast('That 3D model has no parts to send.'); return; }
+  const r = await blDo({ type: 'import', name: name || '3D model', meshes }, (r) => '“' + (name || '3D model') + '” is in Blender now (' + r.names.length + ' part' + (r.names.length === 1 ? '' : 's') + ', in its own collection).');
+  for (const { v } of blWindows()) v.refit();
+  return r;
+}
+function blSendWin(id) { const o = doc && doc.objs[id]; if (!o) return; if (BL.state !== 'on') { toast('Connect Blender first: Blender tab → Connect.'); return; } blSendModel(itemsForObj(o), o.name); }
+/* Cmd in a Blender window: the AI writes a short Blender script; you see it and say when to run it */
+function blSceneText() {
+  const T = V3.T, lines = [];
+  for (const ob of [...BL.objs.values()].slice(0, 80)) {
+    const m = ob.e.m, loc = [m[12], -m[14], m[13]].map((x) => Math.round(x * 100) / 100);    // Blender's axes (Z up)
+    const b = ob.meshes.length ? blBox(ob) : null, s = b && !b.isEmpty() ? b.getSize(new T.Vector3()) : null;
+    lines.push('- "' + ob.e.n + '" ' + ob.e.t.toLowerCase() + ' at ' + loc.join(', ') + (s ? ', size ' + [s.x, s.z, s.y].map((x) => Math.round(x * 100) / 100).join(' × ') : '') + (BL.sel.has(ob.e.n) ? ' (selected' + (BL.act === ob.e.n ? ', active' : '') + ')' : '') + (ob.e.vis ? '' : ' (hidden)'));
+  }
+  return lines.join('\n');
+}
+async function blCmd(id, text, row) {
+  text = String(text || '').trim(); if (!text) return;
+  if (BL.state !== 'on') { toast('Connect Blender first: Blender tab → Connect.'); return; }
+  if (BL.info && BL.info.scripts === false) { toast('Scripts from Cortex Scribe are switched off in Blender (sidebar → Cortex Scribe → Allow scripts).'); return; }
+  if (!aiReady()) return;
+  const o = doc.objs[srcOf(id)];
+  const prompt = 'Write a short Python script for Blender ' + ((BL.info && BL.info.blender) || '') + ' (the bpy module) that does what the student asks.\n' +
+    'What to do: ' + text + '\n' + descText(o && o.desc) +
+    'The scene "' + ((BL.info && BL.info.scene) || 'Scene') + '" has these objects (Blender axes, Z is up, metres):\n' + (blSceneText() || '(no objects)') + '\n' +
+    'Rules: change existing objects through bpy.data.objects["Name"]; "selected" means the objects marked selected above. Use only bpy, bmesh, math, random and mathutils. ' +
+    'Don’t open, save, import or delete files, don’t use the network, os, sys or subprocess, and don’t quit Blender. Keep it under 80 lines. Reply with only the code, no explanation.';
+  if (row) { row.classList.add('busy'); }
+  let code;
+  try { const { text: t } = await AI.text(prompt, { task: 'blender.script', modelTier: 'default', cache: false }); code = blCleanCode(t); }
+  catch (e) { toast(aiErrorText(e)); return; }
+  finally { if (row) row.classList.remove('busy'); }
+  if (!code) { toast('The AI didn’t write a script. Try saying it differently.'); return; }
+  const pre = h('pre', { class: 'bl-code' }, code);
+  modal({ title: 'Run this in Blender?', wide: true, body: [h('p', { class: 'hint' }, 'The AI wrote this Blender script for “' + text.slice(0, 120) + '”. It runs in Blender; Undo in Blender takes it back.'), pre], actions: [
+    { label: 'Cancel' },
+    { label: 'Run in Blender', kind: 'primary', fn: async () => { const r = await blDo({ type: 'run', code }, 'Done in Blender.'); if (r && row) { row.hidden = true; const inp = row.querySelector('input'); if (inp) inp.value = ''; } } }] });
+}
+function blCleanCode(t) {
+  let s = String(t || '');
+  const m = s.match(/```(?:python|py)?\s*\n([\s\S]*?)```/i); if (m) s = m[1];
+  s = s.trim();
+  if (!/\bbpy\b/.test(s) || s.length > 20000) return null;
+  if (/\b(subprocess|socket|urllib|requests|shutil|os\.(remove|system|unlink|rmdir)|__import__|wm\.quit_blender|save_as_mainfile|save_mainfile)\b/.test(s)) return null;
+  return s;
+}
+
+/* ---- the window's Blender bar (tools, add, colour, cameras, follow, animation) ---- */
+function blDecorate(el) {
+  const w = el._w3, stop = (b) => { for (const ev of ['pointerdown', 'dblclick', 'wheel']) b.addEventListener(ev, (e) => e.stopPropagation()); return b; };
+  const id = () => el.dataset.id;
+  const tb = (icon, title, fn, cls) => h('button', { class: 'bl-b' + (cls ? ' ' + cls : ''), title, 'aria-label': title, onclick: (e) => fn(e) }, svg(icon));
+  const status = h('span', { class: 'bl-st' });
+  const tools = h('div', { class: 'bl-seg', role: 'group', 'aria-label': 'Tool' }, [['view', 'hand', 'Look around: drag to turn the view, click to choose an object (Shift + click for more)'], ['move', 'move', 'Move (G): drag the chosen objects'], ['turn', 'rotate', 'Turn (R): drag left or right to turn the chosen objects'], ['size', 'fit', 'Size (S): drag up to make the chosen objects bigger, down for smaller']]
+    .map(([k, ic, t]) => { const b = tb(ic, t, () => blSetTool(id(), k)); b.dataset.tool = k; return b; }));
+  const add = tb('plus', 'Add an object in Blender', (e) => openMenu(e.currentTarget, BL_ADD.map(([k, l]) => ({ label: l, fn: () => blAdd(k) }))));
+  const col = tb('palette', 'Colour of the chosen objects', (e) => blColor(e.currentTarget));
+  const del = tb('trash', 'Delete the chosen objects in Blender', () => blDelete());
+  const cams = tb('video', 'Blender’s cameras: look through one, or a window for each', (e) => openMenu(e.currentTarget, blCamItems(id())));
+  const fol = tb('eye', 'Follow Blender’s view (both ways)', () => { const o = doc.objs[id()]; if (o) blFollow(id(), !o.blFollow); });
+  const play = tb('play', 'Play the animation', () => blPlay());
+  const slider = h('input', { type: 'range', class: 'bl-frame', min: 1, max: 250, value: 1, 'aria-label': 'Animation frame' });
+  slider.addEventListener('input', () => blFrame(+slider.value));
+  const fr = h('span', { class: 'bl-fr' });
+  const connect = h('button', { class: 'btn small primary bl-conn', onclick: () => { prefs.set('blenderUsed', true); if (BL.state === 'code' || !prefs.get('blenderCode', '')) { rtab = 'blender'; prefs.set('rtab', 'blender'); buildRibbonTabs(); renderRibbon(); setTimeout(() => { const i = $('#blCode'); if (i) i.focus(); }, 50); } else blConnect(true); } }, 'Connect');
+  const top = h('div', { class: 'bl-row' }, h('span', { class: 'bl-dot' }), status, connect);
+  const edit = h('div', { class: 'bl-row bl-tools' }, tools, add, col, del, cams, fol);
+  const anim = h('div', { class: 'bl-row bl-anim' }, play, slider, fr);
+  const bar = stop(h('div', { class: 'bl-bar', hidden: true }, top, edit, anim));
+  w.body.append(bar);
+  w.bl = { bar, status, connect, tools, edit, anim, play, slider, fr, fol, cams, col, del, add };
+  // G / R / S / Esc while the pointer is over a Blender window (like Blender)
+  el.addEventListener('pointerenter', () => { BL.hover = id(); });
+  el.addEventListener('pointerleave', () => { if (BL.hover === id()) BL.hover = null; });
+}
+document.addEventListener('keydown', (e) => {
+  if (!BL.hover || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  const o = doc && doc.objs[BL.hover]; if (!blRoot(o) || (cur && cur.ro)) return;
+  const k = { g: 'move', r: 'turn', s: 'size', escape: 'view' }[e.key.toLowerCase()]; if (!k) return;
+  e.preventDefault(); e.stopPropagation(); blSetTool(BL.hover, k);
+}, true);
+function blWindowReady(el, id) { const o = doc && doc.objs[id]; if (blRoot(o)) { blConnect(); blCamsFollow(); if (o.blFollow && BL.view) el._w3.view.setCam(BL.view); } }
+function blUpdateWindow(el, o, showLive, live) {
+  const w = el._w3; if (!w || !w.bl) return;
+  const r = blRoot(o);
+  w.bl.bar.hidden = !r;
+  if (!r) return;
+  w.disB.hidden = true; w.linkB.hidden = true;
+  w.cmdB.title = 'Command: the AI writes a Blender script (you see it before it runs)';
+  const inp = w.cmdRow.querySelector('input'); if (inp) inp.placeholder = 'Tell the AI what to change in Blender, e.g. make the cube twice as tall';
+  blBar(el, o);
+}
+function blBar(el, o) {
+  const b = el._w3 && el._w3.bl; if (!b || !o) return;
+  const on = BL.state === 'on', ro = !!(cur && cur.ro), n = [...BL.objs.values()].filter((x) => x.meshes.length).length;
+  b.bar.classList.toggle('on', on);
+  b.status.textContent = on ? 'Blender · ' + ((BL.info && BL.info.file) || 'Untitled') + (o.blCam ? ' · camera “' + o.blCam + '”' : o.blFollow ? ' · following Blender’s view' : '') + ' · ' + n + ' object' + (n === 1 ? '' : 's') + (BL.sel.size ? ' · ' + BL.sel.size + ' chosen' : '')
+    : !BlenderBridge.available ? 'Blender works in the desktop app and the browser version' : BL.state === 'connecting' ? 'Connecting to Blender…' : BL.state === 'code' ? 'Type Blender’s code in the Blender tab' : 'Blender isn’t connected';
+  b.connect.hidden = on || !BlenderBridge.available || BL.state === 'connecting';
+  b.edit.hidden = !on || ro;
+  const t = blTool(el.dataset.id);
+  for (const x of b.tools.children) x.setAttribute('aria-pressed', String(x.dataset.tool === t));
+  b.fol.setAttribute('aria-pressed', String(!!o.blFollow));
+  b.cams.hidden = !blCameras().length;
+  const f = BL.frame, anim = on && f && f.fend > f.fstart;
+  b.anim.hidden = !anim;
+  if (anim) { b.slider.min = f.fstart; b.slider.max = f.fend; if (document.activeElement !== b.slider) b.slider.value = f.frame; b.fr.textContent = f.frame + ' / ' + f.fend; b.play.replaceChildren(svg(f.playing ? 'pause' : 'play')); b.play.title = f.playing ? 'Pause the animation' : 'Play the animation'; }
+  el.classList.toggle('bl-tool-' + 'move', t === 'move'); el.classList.toggle('bl-tool-turn', t === 'turn'); el.classList.toggle('bl-tool-size', t === 'size');
+}
+function blRefreshBars() { for (const { o, el } of blWindows()) blBar(el, o); }
+function blCamItems(id) {
+  const o = doc && doc.objs[id], cams = blCameras();
+  if (!cams.length) return [{ label: 'This Blender scene has no cameras (Blender: Add → Camera)', header: true }];
+  return [{ label: 'Look through', header: true },
+    ...cams.map((c) => ({ label: c, checked: !!(o && o.blCam === c), fn: () => blLookThrough(id, o && o.blCam === c ? null : c) })),
+    { label: 'My own view (not a camera)', checked: !(o && o.blCam), fn: () => blLookThrough(id, null) },
+    { sep: true }, { label: 'A window for a camera', header: true },
+    ...cams.map((c) => ({ label: 'New window: ' + c, icon: 'cube', fn: () => blCamWindow(id, c) })),
+    { label: 'A window for every camera', icon: 'grid', fn: () => { for (const c of cams) blCamWindow(id, c); } }];
+}
+
+/* ---- the right-click menu of a Blender window (before the 3D window's own items) ---- */
+function blMenuItems(o) {
+  const id = o.id, root = blRoot(o), on = BL.state === 'on', items = [{ label: 'Blender window: ' + (o.name || 'Blender'), header: true }];
+  if (cur.ro) return items;
+  if (!on) return [...items, { label: BlenderBridge.available ? 'Connect to Blender' : 'Blender works in the desktop app and the browser version', icon: 'link', fn: () => { if (BlenderBridge.available) { prefs.set('blenderUsed', true); blConnect(true); } } }, { label: 'How to set it up', icon: 'info', fn: blHelp }, { sep: true }];
+  const nsel = blSelNames().length;
+  items.push(
+    { label: 'Tool', icon: 'pointer', sub: () => [['view', 'Look around (Esc)'], ['move', 'Move (G)'], ['turn', 'Turn (R)'], ['size', 'Size (S)']].map(([k, l]) => ({ label: l, checked: blTool(id) === k, fn: () => blSetTool(id, k) })) },
+    { label: 'Add an object', icon: 'plus', sub: () => BL_ADD.map(([k, l]) => ({ label: l, fn: () => blAdd(k) })) },
+    { label: nsel ? 'Chosen: ' + (nsel === 1 ? '“' + blSelNames()[0] + '”' : nsel + ' objects') : 'Chosen: nothing (click an object)', header: true },
+    { label: 'Colour…', icon: 'palette', fn: () => blColor(pointAnchor(innerWidth / 2, innerHeight / 3)) },
+    { label: 'Duplicate', icon: 'dup', fn: blDuplicate },
+    { label: 'Rename…', icon: 'edit', fn: blRename },
+    { label: 'Hide', icon: 'eye', fn: blHide },
+    { label: 'Delete in Blender', icon: 'trash', danger: true, fn: blDelete },
+    { label: 'Show all hidden objects', icon: 'eye', fn: () => blDo({ type: 'showall' }, 'Everything is shown again.') },
+    { sep: true },
+    { label: 'Blender’s cameras', icon: 'video', sub: () => blCamItems(id) },
+    { label: 'Follow Blender’s view (both ways)', checked: !!o.blFollow, fn: () => blFollow(id, !o.blFollow) },
+    { label: 'Show this view in Blender', icon: 'eye', fn: () => blViewToBlender(id) },
+    { label: 'Render a picture onto the page', icon: 'image', sub: () => [{ label: 'Quick (half size)', fn: () => blRender('quick', id) }, { label: 'Full quality', fn: () => blRender('full', id) }] });
+  if (BL.frame && BL.frame.fend > BL.frame.fstart) items.push({ label: 'Animation', icon: 'play', sub: () => [{ label: BL.frame.playing ? 'Pause' : 'Play', fn: blPlay }, { label: 'First frame', fn: () => blFrame(BL.frame.fstart) }, { label: 'Last frame', fn: () => blFrame(BL.frame.fend) }] });
+  items.push({ label: 'Undo in Blender', icon: 'undo', fn: () => blUndo(false) }, { label: 'Redo in Blender', icon: 'redo', fn: () => blUndo(true) },
+    { label: 'Ask the AI to change the scene (a Blender script)…', icon: 'cmd', fn: () => { const el = findObjEl(id); if (el && el._w3) { el._w3.cmdRow.hidden = false; el._w3.cmdRow.querySelector('input').focus(); } } },
+    { sep: true });
+  return items;
+}
+/* Pieces for a Blender window: arrange the objects (in this window only), X-ray, a window per object */
+function blPiecesItems(o) {
+  const r = blRoot(o) || o, objs = [...BL.objs.values()].filter((x) => x.meshes.length && x.e.vis).map((x) => x.e.n);
+  const arr = (k) => { const ob = doc.objs[r.id]; ob.bl = { ...(ob.bl || {}), arr: k || undefined }; if (!k) delete ob.bl.arr; changed(ob); view.renderAll(); saveDoc('main'); };
+  return [
+    { label: 'See inside (X-ray)', checked: !!o.xray, fn: () => setOpt(o, 'xray', !o.xray) },
+    { label: 'Arrange the objects (here only; Blender keeps them where they are)', icon: 'grid', sub: () => [
+      { label: 'Exploded view', checked: (r.bl || {}).arr === 'explode', fn: () => arr('explode') },
+      { label: 'In a row', checked: (r.bl || {}).arr === 'row', fn: () => arr('row') },
+      { label: 'In a grid', checked: (r.bl || {}).arr === 'grid', fn: () => arr('grid') },
+      { label: 'Put back together', checked: !(r.bl || {}).arr, fn: () => arr(null) }] },
+    { label: 'A 3D window for every object' + (objs.length ? ' (' + objs.length + ')' : ''), icon: 'cube', fn: () => blObjWindows(r.id, objs) },
+    { label: 'A 3D window for the chosen objects', icon: 'blocks', fn: () => { const n = blNeedSel(); if (n) blObjWindows(r.id, [n]); } },
+  ];
+}
+/* windows that show only some objects (live): one per object, or one for a list of names */
+function blObjWindows(id, groups) {
+  const o = doc && doc.objs[id]; if (!o || cur.ro || !groups.length) return;
+  pushUndo();
+  const made = [];
+  groups.slice(0, 24).forEach((g, i) => {
+    const names = Array.isArray(g) ? g : [g];
+    const n = addObj({ t: 'm3d', name: names.length === 1 ? names[0] : names.length + ' objects', bl: { only: names }, w: Math.round(o.w * 0.6), h: Math.round(o.h * 0.6), sc: o.sc, x: Math.round(o.x + o.w + 40 + (i % 3) * (o.w * 0.6 + 24)), y: Math.round(o.y + Math.floor(i / 3) * (o.h * 0.6 + 24)), sh: o.sh, lay: o.lay });
+    made.push(n.id);
+  });
+  view.renderAll(); saveDoc('main');
+  const s = view.kind === 'a4' ? view.surf(o.sh || 0) : view.surf(0); selectOnly(s, made);
+  if (view.kind === 'board') { const f = doc.objs[made[0]]; view.centerOn(f.x + f.w / 2, f.y + f.h / 2); }
+  toast(made.length === 1 ? 'A window showing only that, live from Blender.' : made.length + ' windows, each showing one object live from Blender.');
+}
+
+/* ---- snapshots: each Blender window keeps a small picture for when Blender isn't open. Taken a few seconds after
+   the scene changed, at most once a minute per window (pictures are kept with the page and in its history; in the
+   browser version all of that shares a few megabytes) ---- */
+let blSnapT = 0;
+const blSnapAt = new Map();
+function blSnapshotSoon() {
+  clearTimeout(blSnapT);
+  blSnapT = setTimeout(async () => {
+    if (!cur || cur.ro || BL.state !== 'on') return;
+    for (const o of objList((x) => x.t === 'm3d' && !!x.bl)) {
+      if (now() - (blSnapAt.get(o.id) || 0) < 60000) { blSnapshotSoon(); continue; }
+      blSnapAt.set(o.id, now());
+      const items = itemsForObj(o); if (!items || !items.length || !(await v3Init())) continue;
+      const url = snapshotItems(items, 320, 240); if (!url) continue;
+      const src = await storeBlobSrc(dataURLtoBlob(url), url);
+      const o2 = doc && doc.objs[o.id]; if (!o2 || o2.del) continue;
+      o2.src = src; saveDoc('main');
+    }
+  }, 5000);
+}
+
+/* ---- adding a Blender window ---- */
+async function insertBlenderWin() {
+  if (!cur || cur.ro) return;
+  if (!(await v3Init())) { toast('3D can’t start in this browser.'); return; }
+  prefs.set('blenderUsed', true);
+  const o = insertObj({ t: 'm3d', name: 'Blender', bl: {}, w: 520, h: 360 });
+  if (!o) return;
+  if (!BlenderBridge.available) toast('Blender windows connect to Blender ' + 'in the desktop app and the browser version on your computer. Here it shows the last picture.');
+  else if (BL.state === 'on') toast('Blender window added: it shows Blender’s scene live. Click an object to choose it; the bar at the top has the tools.');
+  else { blConnect(true); toast('Blender window added. Open Blender with the Cortex Scribe add-on (Blender tab → How to set it up).'); }
+  return o;
+}
+
+/* ---- the Blender tab in the ribbon ---- */
+function blRibbon(add, ro) {
+  const st = BL.state, on = st === 'on';
+  const dot = h('span', { class: 'bl-dot' + (on ? ' on' : '') });
+  const label = !BlenderBridge.available ? 'Blender links work in the desktop app and the browser version on your computer.' : on ? 'Blender ' + ((BL.info && BL.info.blender) || '') + ' · ' + ((BL.info && BL.info.file) || 'Untitled') : st === 'connecting' ? 'Connecting…' : st === 'code' ? 'Type the code Blender shows' : st === 'no3d' ? '3D can’t start in this browser.' : 'Not connected';
+  add(h('span', { class: 'rlabel bl-rstatus' }, dot, label));
+  if (BlenderBridge.available && st === 'code') {
+    const inp = h('input', { class: 'bl-codein', id: 'blCode', inputmode: 'numeric', maxlength: 6, placeholder: '123456', 'aria-label': 'Code from Blender (sidebar → Cortex Scribe)', onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') blCodeGo(); } });
+    add(inp, rb('link', 'Connect with this code', blCodeGo, { text: 'Connect' }));
+    if (BL.err) add(h('span', { class: 'rlabel bl-err' }, BL.err));
+  } else if (BlenderBridge.available && !on) {
+    add(rb('link', 'Connect to Blender on this computer', () => { prefs.set('blenderUsed', true); BL.tries = 0; blConnect(true); }, { text: 'Connect' }));
+    if (BL.err) add(h('span', { class: 'rlabel bl-err' }, BL.err));
+  } else if (on) add(rb('unlink', 'Disconnect from Blender', blDisconnect, { text: 'Disconnect' }));
+  add(rsep());
+  if (!ro) add(rb('cube', 'A Blender window: Blender’s scene live on the page, to look at and change', insertBlenderWin, { big: true, text: 'Blender window' }));
+  if (on && !ro) {
+    add(rb('plus', 'Add an object in Blender', (e) => openMenu(e.currentTarget, BL_ADD.map(([k, l]) => ({ label: l, fn: () => blAdd(k) }))), { big: true, text: 'Add' }),
+      rb('upload', 'Send a 3D model from Cortex Scribe to Blender', (e) => openMenu(e.currentTarget, blSendItems()), { big: true, text: 'Send model' }),
+      rb('video', 'Windows for Blender’s cameras', (e) => { const w = blFirstWin(); if (!w) { toast('Add a Blender window first.'); return; } openMenu(e.currentTarget, blCamItems(w.id)); }, { big: true, text: 'Cameras' }),
+      rb('image', 'Render a picture with Blender’s camera and put it on the page', (e) => openMenu(e.currentTarget, [{ label: 'Quick (half size)', fn: () => blRender('quick', (blFirstWin() || {}).id) }, { label: 'Full quality', fn: () => blRender('full', (blFirstWin() || {}).id) }]), { big: true, text: 'Render' }), rsep(),
+      rb('undo', 'Undo in Blender', () => blUndo(false), { text: 'Undo' }), rb('redo', 'Redo in Blender', () => blUndo(true), { text: 'Redo' }));
+    const f = BL.frame;
+    if (f && f.fend > f.fstart) add(rsep(), rb(f.playing ? 'pause' : 'play', f.playing ? 'Pause the animation' : 'Play the animation', blPlay, { text: f.playing ? 'Pause' : 'Play' }), h('span', { class: 'rlabel', id: 'blRFrame' }, 'Frame ' + f.frame + ' / ' + f.fend));
+  }
+  add(rsep(), rb('download', 'Download the Cortex Scribe add-on for Blender (install it once in Blender)', blDownloadAddon, { text: 'Get the add-on' }), rb('info', 'How to set up the Blender link', blHelp, { text: 'How to' }));
+}
+function blRibbonFrame() { const x = $('#blRFrame'); if (x && BL.frame) x.textContent = 'Frame ' + BL.frame.frame + ' / ' + BL.frame.fend; else if (rtab === 'blender') renderRibbon(); }
+function blCodeGo() { const i = $('#blCode'); const v = i ? i.value.replace(/\D/g, '') : ''; if (v.length !== 6) { BL.err = 'The code has 6 digits.'; blRefresh(); return; } prefs.set('blenderCode', v); prefs.set('blenderUsed', true); BL.err = ''; BL.state = 'off'; blConnect(true); }
+const blFirstWin = () => { const sel0 = selObjs().find((o) => o.t === 'm3d' && blRoot(o)); return sel0 || objList((o) => o.t === 'm3d' && !!o.bl)[0] || null; };
+function blSendItems() {
+  const wins = objList((o) => o.t === 'm3d' && !blRoot(o) && !o.camOf);
+  const models = lib3d.items || [];
+  const out = [];
+  if (wins.length) out.push({ label: '3D windows on this page', header: true }, ...wins.slice(0, 12).map((o) => ({ label: o.name || '3D model', icon: 'cube', fn: () => blSendWin(o.id) })));
+  if (models.length) out.push({ label: '3D models in this notebook', header: true }, ...models.slice(0, 16).map((m) => ({ label: m.name, icon: 'cube', fn: () => blSendModel(itemsForModel(m), m.name) })));
+  return out.length ? out : [{ label: 'No 3D models yet: make one with the pad’s 3D button or the 3D studio', header: true }];
+}
+function blRefresh() { if (rtab === 'blender' && cur && !secOpen) renderRibbon(); blRefreshBars(); for (const { el, o } of blWindows()) update3DWindow(el, doc.objs[o.id]); }
+
+/* ---- the add-on, downloadable from the app (the build puts blender-addon/ in here), as a zip Blender installs ---- */
+const BLENDER_ADDON = { py: "# Cortex Scribe link for Blender: shows this Blender scene live in a Blender window inside Cortex Scribe, and lets\n# that window change the scene (select, move, turn, resize, add, delete, colour, cameras, the view, the animation\n# frame, rendering, undo). Install: Blender → Edit → Preferences → Add-ons → Install from Disk… → this zip; then the\n# “Cortex Scribe” tab in the 3D View's sidebar (press N) shows the code to type into Cortex Scribe.\n#\n# How it works: a small WebSocket server on this computer only (127.0.0.1, port 3480, CS_BLENDER_PORT to change it).\n# Cortex Scribe connects and says hello with the 6-digit code (kept in ~/.cortex-scribe/blender-code.txt;\n# CS_BLENDER_CODE sets it). The network runs in its own threads; everything that touches Blender runs in a timer on\n# Blender's main thread (tick). Coordinates are sent the way Cortex Scribe's 3D windows use them (three.js: Y up,\n# metres), so Blender's Z-up scene is turned on the way out and back on the way in (see to_three / to_blender).\n# The message format is described in Cortex Scribe's ARCHITECTURE.md, section 2f.\nbl_info = {\n    \"name\": \"Cortex Scribe link\",\n    \"author\": \"Kawi (STORM8957)\",\n    \"version\": (1, 0, 0),\n    \"blender\": (3, 3, 0),\n    \"location\": \"3D View > Sidebar (N) > Cortex Scribe\",\n    \"description\": \"Show this scene live in Cortex Scribe and change it from there\",\n    \"category\": \"3D View\",\n}\n\nimport base64, hashlib, json, math, os, queue, random, socket, struct, sys, tempfile, threading, time, traceback\n\nimport bpy\nfrom mathutils import Matrix, Quaternion, Vector\n\ntry:\n    import numpy as np\nexcept Exception:  # Blender ships numpy; without it big meshes are just slower\n    np = None\n\nPORT = int(os.environ.get(\"CS_BLENDER_PORT\", \"3480\") or 3480)\nMAX_TRIS = 400000          # per object; a bigger mesh is sent as its bounding box only\nMAX_MSG = 64 * 1024 * 1024\nORIGINS_OK = (\"null\", \"file://\", \"tauri://localhost\", \"http://tauri.localhost\", \"https://tauri.localhost\")\n\n# ---------------------------------------------------------------- coordinates\n# Blender: Z up. Cortex Scribe (three.js): Y up. A point (x, y, z) in Blender is (x, z, -y) there.\nC = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))\nCI = C.inverted()\n\n\ndef to_three(m):\n    \"\"\"a Blender world matrix → three.js column-major list of 16\"\"\"\n    t = C @ m @ CI\n    return [round(t[r][c], 6) for c in range(4) for r in range(4)]\n\n\ndef to_blender(a):\n    \"\"\"three.js column-major list of 16 → a Blender world matrix\"\"\"\n    t = Matrix([[a[c * 4 + r] for c in range(4)] for r in range(4)])\n    return CI @ t @ C\n\n\ndef p3(v):\n    return [v[0], v[2], -v[1]]\n\n\ndef pb(v):\n    return Vector((v[0], -v[2], v[1]))\n\n\ndef orbit_from_view(loc, rot, dist):\n    \"\"\"Blender's viewport (view_location, view_rotation, view_distance) → Cortex Scribe's orbit camera\n    { th, ph, dist, tgt } (the camera sits at tgt + dist·(sin ph sin th, cos ph, sin ph cos th))\"\"\"\n    eye = loc + rot @ Vector((0, 0, dist))\n    t, e = p3(loc), p3(eye)\n    off = [e[i] - t[i] for i in range(3)]\n    d = math.sqrt(sum(x * x for x in off)) or 1e-6\n    return {\"th\": round(math.atan2(off[0], off[2]), 5), \"ph\": round(math.acos(max(-1, min(1, off[1] / d))), 5),\n            \"dist\": round(d, 5), \"tgt\": [round(x, 5) for x in t]}\n\n\ndef view_from_orbit(o):\n    \"\"\"the other way: { th, ph, dist, tgt } → (view_location, view_rotation, view_distance)\"\"\"\n    th, ph, dist = float(o[\"th\"]), float(o[\"ph\"]), max(0.01, float(o[\"dist\"]))\n    tgt = o[\"tgt\"]\n    off3 = [dist * math.sin(ph) * math.sin(th), dist * math.cos(ph), dist * math.sin(ph) * math.cos(th)]\n    loc = pb(tgt)\n    look = -pb(off3)        # from the eye to the target, in Blender's axes\n    rot = look.to_track_quat(\"-Z\", \"Y\")\n    return loc, rot, dist\n\n\n# ---------------------------------------------------------------- colours (Blender's nodes are linear)\ndef lin(c):\n    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4\n\n\ndef srgb(c):\n    c = max(0.0, min(1.0, c))\n    return c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055\n\n\ndef hex_of(rgb):\n    return \"#\" + \"\".join(\"%02x\" % int(round(srgb(v) * 255)) for v in rgb[:3])\n\n\ndef rgb_of(hx):\n    hx = hx.lstrip(\"#\")\n    return [lin(int(hx[i:i + 2], 16) / 255) for i in (0, 2, 4)]\n\n\ndef principled(mat):\n    if not mat or not getattr(mat, \"use_nodes\", False) or not mat.node_tree:\n        return None\n    for n in mat.node_tree.nodes:\n        if n.type == \"BSDF_PRINCIPLED\":\n            return n\n    return None\n\n\ndef mat_info(mat):\n    if not mat:\n        return {\"c\": \"#cccccc\", \"metal\": 0.0, \"rough\": 0.5, \"op\": 1.0}\n    n = principled(mat)\n    if n:\n        g = lambda k, d: n.inputs[k].default_value if k in n.inputs else d\n        col = g(\"Base Color\", (0.8, 0.8, 0.8, 1))\n        out = {\"c\": hex_of(col), \"metal\": round(float(g(\"Metallic\", 0)), 3), \"rough\": round(float(g(\"Roughness\", 0.5)), 3), \"op\": round(float(g(\"Alpha\", 1)), 3)}\n        if \"Base Color\" in n.inputs and n.inputs[\"Base Color\"].is_linked:\n            out[\"tex\"] = True      # a texture: Cortex Scribe shows its plain colour\n        return out\n    return {\"c\": hex_of(mat.diffuse_color), \"metal\": round(float(mat.metallic), 3), \"rough\": round(float(mat.roughness), 3), \"op\": round(float(mat.diffuse_color[3]), 3)}\n\n\ndef set_color(ob, hx):\n    if ob.type not in {\"MESH\", \"CURVE\", \"SURFACE\", \"META\", \"FONT\"} or not hasattr(ob.data, \"materials\"):\n        return\n    mat = ob.active_material\n    if mat is None:\n        mat = bpy.data.materials.new(ob.name + \" colour\")\n        mat.use_nodes = True\n        if ob.material_slots:\n            ob.material_slots[ob.active_material_index].material = mat\n        else:\n            ob.data.materials.append(mat)\n    elif mat.users > 1:        # shared with other objects: this object gets its own copy\n        mat = mat.copy()\n        ob.material_slots[ob.active_material_index].material = mat\n    rgb = rgb_of(hx)\n    n = principled(mat)\n    if n and \"Base Color\" in n.inputs:\n        n.inputs[\"Base Color\"].default_value = (rgb[0], rgb[1], rgb[2], 1)\n    mat.diffuse_color = (rgb[0], rgb[1], rgb[2], 1)\n\n\n# ---------------------------------------------------------------- the scene as Cortex Scribe sees it\nSHAPED = {\"MESH\", \"CURVE\", \"SURFACE\", \"META\", \"FONT\"}\n\n\ndef b64(arr):\n    return base64.b64encode(arr.tobytes() if np is not None else bytes(arr)).decode(\"ascii\")\n\n\ndef mesh_of(ob, dg):\n    \"\"\"the evaluated shape of an object (modifiers applied) as triangles in its own space: positions and normals\n    per corner (Float32, base64), groups [start, count, material] and the materials\"\"\"\n    ev = ob.evaluated_get(dg)\n    try:\n        me = ev.to_mesh()\n    except Exception:\n        return None\n    if me is None:\n        return None\n    try:\n        me.calc_loop_triangles()\n        n = len(me.loop_triangles)\n        mats = [mat_info(s.material) for s in ob.material_slots] or [mat_info(None)]\n        if n > MAX_TRIS or n == 0:\n            if n == 0:\n                return {\"p\": \"\", \"nm\": \"\", \"g\": [], \"mats\": mats, \"tris\": 0}\n            bb = [p3(Vector(c)) for c in ob.bound_box]\n            return {\"big\": True, \"tris\": n, \"bb\": bb, \"mats\": mats}\n        if np is not None:\n            co = np.empty(len(me.vertices) * 3, \"f4\"); me.vertices.foreach_get(\"co\", co); co = co.reshape(-1, 3)\n            tv = np.empty(n * 3, \"i4\"); me.loop_triangles.foreach_get(\"vertices\", tv)\n            tl = np.empty(n * 3, \"i4\"); me.loop_triangles.foreach_get(\"loops\", tl)\n            mi = np.empty(n, \"i4\"); me.loop_triangles.foreach_get(\"material_index\", mi)\n            if hasattr(me, \"corner_normals\"):\n                ln = np.empty(len(me.loops) * 3, \"f4\"); me.corner_normals.foreach_get(\"vector\", ln)\n            else:\n                me.calc_normals_split(); ln = np.empty(len(me.loops) * 3, \"f4\"); me.loops.foreach_get(\"normal\", ln)\n            ln = ln.reshape(-1, 3)\n            order = np.argsort(mi, kind=\"stable\")\n            tv = tv.reshape(-1, 3)[order].reshape(-1); tl = tl.reshape(-1, 3)[order].reshape(-1); mi = mi[order]\n            pos = co[tv]; nor = ln[tl]\n            pos = np.stack([pos[:, 0], pos[:, 2], -pos[:, 1]], 1).astype(\"<f4\")\n            nor = np.stack([nor[:, 0], nor[:, 2], -nor[:, 1]], 1).astype(\"<f4\")\n            groups = []\n            if n:\n                cuts = np.flatnonzero(np.diff(mi)) + 1\n                starts = np.concatenate([[0], cuts]); ends = np.concatenate([cuts, [n]])\n                groups = [[int(s) * 3, int(e - s) * 3, int(min(max(mi[s], 0), len(mats) - 1))] for s, e in zip(starts, ends)]\n            return {\"p\": b64(pos), \"nm\": b64(nor), \"g\": groups, \"mats\": mats, \"tris\": n}\n        import array\n        pos, nor, groups = array.array(\"f\"), array.array(\"f\"), []\n        tris = sorted(me.loop_triangles, key=lambda t: t.material_index)\n        cn = me.corner_normals if hasattr(me, \"corner_normals\") else None\n        for i, t in enumerate(tris):\n            if not groups or groups[-1][2] != t.material_index:\n                groups.append([i * 3, 0, min(t.material_index, len(mats) - 1)])\n            groups[-1][1] += 3\n            for k in range(3):\n                v = me.vertices[t.vertices[k]].co\n                nn = cn[t.loops[k]].vector if cn else me.loops[t.loops[k]].normal\n                pos.extend((v[0], v[2], -v[1])); nor.extend((nn[0], nn[2], -nn[1]))\n        return {\"p\": base64.b64encode(pos.tobytes()).decode(), \"nm\": base64.b64encode(nor.tobytes()).decode(), \"g\": groups, \"mats\": mats, \"tris\": n}\n    finally:\n        try:\n            ev.to_mesh_clear()\n        except Exception:\n            pass\n\n\ndef obj_entry(ob, dg, geo=True):\n    e = {\"n\": ob.name, \"t\": ob.type, \"m\": to_three(ob.matrix_world), \"vis\": visible(ob), \"sel\": ob.select_get()}\n    if ob.type == \"CAMERA\":\n        cam = ob.data\n        e[\"cam\"] = {\"fovy\": round(math.degrees(cam_fovy(cam)), 3), \"ortho\": cam.type == \"ORTHO\"}\n    elif ob.type == \"LIGHT\":\n        e[\"light\"] = {\"k\": ob.data.type, \"c\": hex_of(ob.data.color), \"e\": round(float(ob.data.energy), 3)}\n    if geo and ob.type in SHAPED:\n        e[\"geo\"] = mesh_of(ob, dg)\n    return e\n\n\ndef cam_fovy(cam):\n    sc = bpy.context.scene.render\n    w, h = sc.resolution_x * sc.pixel_aspect_x, sc.resolution_y * sc.pixel_aspect_y\n    fit = cam.sensor_fit\n    if fit == \"AUTO\":\n        fit = \"HORIZONTAL\" if w >= h else \"VERTICAL\"\n    if fit == \"VERTICAL\":\n        return cam.angle_y\n    return 2 * math.atan(math.tan(cam.angle_x / 2) * h / max(1, w))\n\n\ndef visible(ob):\n    try:\n        return bool(ob.visible_get())\n    except Exception:\n        return not ob.hide_get()\n\n\ndef scene_objects():\n    vl = bpy.context.view_layer\n    return [ob for ob in vl.objects] if vl else list(bpy.context.scene.objects)\n\n\n# ---------------------------------------------------------------- the viewport (only with Blender's window open)\ndef view3d():\n    wm = bpy.context.window_manager\n    for win in (wm.windows if wm else []):\n        for area in win.screen.areas:\n            if area.type == \"VIEW_3D\":\n                sp = area.spaces.active\n                if sp and getattr(sp, \"region_3d\", None):\n                    return win, area, sp, sp.region_3d\n    return None\n\n\n# ---------------------------------------------------------------- WebSocket server (this computer only)\nGUID = \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\"\n\n\nclass Client:\n    def __init__(self, sock, addr):\n        self.sock, self.addr = sock, addr\n        self.ok = False            # said hello with the right code\n        self.out = queue.Queue()\n        self.alive = True\n        self.need_scene = False\n\n    def send(self, obj):\n        if self.alive:\n            self.out.put(json.dumps(obj, separators=(\",\", \":\")))\n\n    def finish(self):\n        \"\"\"close once what is queued has gone out (a refusal must reach the app before the line drops)\"\"\"\n        self.out.put(\"__close__\")\n\n    def close(self):\n        self.alive = False\n        self.out.put(None)\n        try:\n            self.sock.shutdown(socket.SHUT_RDWR)\n        except Exception:\n            pass\n        try:\n            self.sock.close()\n        except Exception:\n            pass\n\n\ndef frame(payload, op=1):\n    n = len(payload)\n    head = bytes([0x80 | op])\n    if n < 126:\n        head += bytes([n])\n    elif n < 65536:\n        head += bytes([126]) + struct.pack(\">H\", n)\n    else:\n        head += bytes([127]) + struct.pack(\">Q\", n)\n    return head + payload\n\n\ndef unmask(data, mask):\n    if not data:\n        return data\n    if np is not None:\n        a = np.frombuffer(data, np.uint8)\n        m = np.resize(np.frombuffer(mask, np.uint8), len(a))\n        return (a ^ m).tobytes()\n    n = len(data)\n    k = (mask * (n // 4 + 1))[:n]\n    return (int.from_bytes(data, \"big\") ^ int.from_bytes(k, \"big\")).to_bytes(n, \"big\")\n\n\nclass Server:\n    def __init__(self, port, code):\n        self.port, self.code = port, code\n        self.inbox = queue.Queue()\n        self.clients = []\n        self.lock = threading.Lock()\n        self.sock = None\n        self.fails = {}\n        self.error = \"\"\n\n    def start(self):\n        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n        s.bind((\"127.0.0.1\", self.port))\n        s.listen(8)\n        self.sock = s\n        threading.Thread(target=self._accept, daemon=True).start()\n\n    def stop(self):\n        try:\n            self.sock.close()\n        except Exception:\n            pass\n        for c in list(self.clients):\n            c.close()\n        self.clients = []\n\n    def _accept(self):\n        while True:\n            try:\n                sock, addr = self.sock.accept()\n            except Exception:\n                return\n            threading.Thread(target=self._serve, args=(sock, addr), daemon=True).start()\n\n    def _serve(self, sock, addr):\n        sock.settimeout(None)\n        try:\n            data = b\"\"\n            while b\"\\r\\n\\r\\n\" not in data:\n                chunk = sock.recv(4096)\n                if not chunk or len(data) > 16384:\n                    sock.close(); return\n                data += chunk\n            head = data.split(b\"\\r\\n\\r\\n\", 1)[0].decode(\"latin-1\").split(\"\\r\\n\")\n            hdr = {}\n            for line in head[1:]:\n                if \":\" in line:\n                    k, v = line.split(\":\", 1); hdr[k.strip().lower()] = v.strip()\n            origin = hdr.get(\"origin\", \"\")\n            okorigin = (not origin) or origin in ORIGINS_OK or origin.startswith((\"http://localhost\", \"http://127.0.0.1\", \"https://localhost\", \"file:\"))\n            if \"websocket\" not in hdr.get(\"upgrade\", \"\").lower() or not okorigin:\n                sock.sendall(b\"HTTP/1.1 403 Forbidden\\r\\nContent-Length: 0\\r\\n\\r\\n\"); sock.close()\n                return\n            acc = base64.b64encode(hashlib.sha1((hdr.get(\"sec-websocket-key\", \"\") + GUID).encode()).digest()).decode()\n            sock.sendall((\"HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: \" + acc + \"\\r\\n\\r\\n\").encode())\n        except Exception:\n            try:\n                sock.close()\n            except Exception:\n                pass\n            return\n        c = Client(sock, addr)\n        with self.lock:\n            self.clients.append(c)\n        threading.Thread(target=self._writer, args=(c,), daemon=True).start()\n        buf, parts = b\"\", []\n\n        def need(n):\n            nonlocal buf\n            while len(buf) < n:\n                chunk = sock.recv(max(65536, n - len(buf)))\n                if not chunk:\n                    raise EOFError\n                buf += chunk\n            out, buf = buf[:n], buf[n:]\n            return out\n        try:\n            while c.alive:\n                b1, b2 = need(2)\n                fin, op, masked, ln = b1 & 0x80, b1 & 0x0F, b2 & 0x80, b2 & 0x7F\n                if ln == 126:\n                    ln = struct.unpack(\">H\", need(2))[0]\n                elif ln == 127:\n                    ln = struct.unpack(\">Q\", need(8))[0]\n                if ln > MAX_MSG:\n                    break\n                mask = need(4) if masked else b\"\"\n                data = need(ln)\n                if masked:\n                    data = unmask(data, mask)\n                if op == 8:\n                    break\n                if op == 9:\n                    c.out.put((\"pong\", data)); continue\n                if op == 10:\n                    continue\n                parts.append(data)\n                if fin:\n                    msg = b\"\".join(parts); parts = []\n                    try:\n                        obj = json.loads(msg.decode(\"utf-8\"))\n                    except Exception:\n                        continue\n                    if isinstance(obj, dict):\n                        self.inbox.put((c, obj))\n        except Exception:\n            pass\n        c.close()\n        with self.lock:\n            if c in self.clients:\n                self.clients.remove(c)\n        self.inbox.put((c, {\"type\": \"_gone\"}))\n\n    def _writer(self, c):\n        while True:\n            m = c.out.get()\n            if m is None or not c.alive:\n                return\n            if m == \"__close__\":\n                try:\n                    c.sock.sendall(frame(b\"\", 8))\n                except Exception:\n                    pass\n                c.close(); return\n            try:\n                if isinstance(m, tuple):\n                    c.sock.sendall(frame(m[1], 10))\n                else:\n                    c.sock.sendall(frame(m.encode(\"utf-8\")))\n            except Exception:\n                c.close(); return\n\n    def authed(self):\n        with self.lock:\n            return [c for c in self.clients if c.ok and c.alive]\n\n    def broadcast(self, obj):\n        for c in self.authed():\n            c.send(obj)\n\n\n# ---------------------------------------------------------------- the link: what goes back and forth\ndef code_file():\n    return os.path.join(os.path.expanduser(\"~\"), \".cortex-scribe\", \"blender-code.txt\")\n\n\ndef load_code():\n    env = os.environ.get(\"CS_BLENDER_CODE\", \"\")\n    if len(env) == 6 and env.isdigit():\n        return env\n    try:\n        with open(code_file()) as f:\n            v = f.read().strip()\n            if len(v) == 6 and v.isdigit():\n                return v\n    except Exception:\n        pass\n    v = \"%06d\" % random.SystemRandom().randint(0, 999999)\n    try:\n        os.makedirs(os.path.dirname(code_file()), exist_ok=True)\n        with open(code_file(), \"w\") as f:\n            f.write(v)\n    except Exception:\n        pass\n    return v\n\n\nclass Link:\n    def __init__(self):\n        self.srv = None\n        self.known = {}            # name → { m, vis, sel }\n        self.dirty = set()         # objects whose shape or materials changed\n        self.all_dirty = True\n        self.sid = 0               # counts up for every new file / scene, so Cortex Scribe refits its view once\n        self.last_view = None\n        self.view_hold = 0.0       # after the view was set from Cortex Scribe, don't send it straight back\n        self.playing = False\n        self.play_t = 0.0\n        self.geo_t = {}\n        self.state = \"\"\n\n    # -- starting and stopping\n    def start(self, port=None):\n        if self.srv:\n            return True\n        port = port or PORT\n        srv = Server(port, load_code())\n        try:\n            srv.start()\n        except OSError as e:\n            self.state = \"Port %d is busy (%s). Is another Blender linked already?\" % (port, e.strerror or e)\n            return False\n        self.srv = srv\n        self.state = \"\"\n        self.sid += 1\n        self.all_dirty = True\n        return True\n\n    def stop(self):\n        if self.srv:\n            self.srv.stop()\n        self.srv = None\n\n    @property\n    def running(self):\n        return self.srv is not None\n\n    def apps(self):\n        return len(self.srv.authed()) if self.srv else 0\n\n    # -- the main-thread work, about 20 times a second\n    def tick(self):\n        if not self.srv:\n            return\n        t0 = time.time()\n        while time.time() - t0 < 0.04:\n            try:\n                c, m = self.srv.inbox.get_nowait()\n            except queue.Empty:\n                break\n            try:\n                self.handle(c, m)\n            except Exception as e:\n                traceback.print_exc()\n                if m.get(\"id\") is not None:\n                    c.send({\"type\": \"done\", \"id\": m.get(\"id\"), \"ok\": False, \"msg\": str(e)[:400]})\n        if not self.srv.authed():\n            return\n        if self.playing:\n            self.step_play()\n        self.push_changes()\n\n    def info(self):\n        sc = bpy.context.scene\n        return {\"blender\": bpy.app.version_string, \"file\": os.path.basename(bpy.data.filepath) or \"Untitled\", \"scene\": sc.name,\n                \"frame\": sc.frame_current, \"fstart\": sc.frame_start, \"fend\": sc.frame_end, \"fps\": sc.render.fps / max(1e-6, sc.render.fps_base),\n                \"playing\": self.playing, \"scripts\": allow_scripts(), \"sid\": self.sid}\n\n    def full_scene(self):\n        dg = bpy.context.evaluated_depsgraph_get()\n        objs = []\n        for ob in scene_objects():\n            objs.append(obj_entry(ob, dg))\n            self.known[ob.name] = {\"m\": objs[-1][\"m\"], \"vis\": objs[-1][\"vis\"], \"sel\": objs[-1][\"sel\"]}\n        act = bpy.context.view_layer.objects.active\n        return dict(self.info(), type=\"scene\", objects=objs, act=act.name if act else None)\n\n    def push_changes(self):\n        if self.all_dirty:\n            self.all_dirty = False\n            self.dirty.clear()\n            self.known = {}\n            self.srv.broadcast(self.full_scene())\n            self.last_view = None\n            return\n        for c in self.srv.authed():\n            if c.need_scene:\n                c.need_scene = False\n                c.send(self.full_scene())\n        dg = bpy.context.evaluated_depsgraph_get()\n        obs = scene_objects()\n        names = set()\n        added, xf, vis, now = [], [], [], time.time()\n        for ob in obs:\n            names.add(ob.name)\n            k = self.known.get(ob.name)\n            if k is None:\n                e = obj_entry(ob, dg); added.append(e)\n                self.known[ob.name] = {\"m\": e[\"m\"], \"vis\": e[\"vis\"], \"sel\": e[\"sel\"]}\n                self.dirty.discard(ob.name)\n                continue\n            m = to_three(ob.matrix_world)\n            if m != k[\"m\"]:\n                k[\"m\"] = m; xf.append([ob.name, m])\n            v = visible(ob)\n            if v != k[\"vis\"]:\n                k[\"vis\"] = v; vis.append([ob.name, v])\n        gone = [n for n in list(self.known) if n not in names]\n        for n in gone:\n            del self.known[n]; self.dirty.discard(n)\n        if added:\n            self.srv.broadcast({\"type\": \"add\", \"objects\": added})\n        if gone:\n            self.srv.broadcast({\"type\": \"del\", \"names\": gone})\n        if xf:\n            self.srv.broadcast({\"type\": \"xf\", \"objs\": xf})\n        if vis:\n            self.srv.broadcast({\"type\": \"vis\", \"objs\": vis})\n        # changed shapes and materials, at most 4 times a second per object\n        geo = []\n        for n in list(self.dirty):\n            ob = bpy.data.objects.get(n)\n            if not ob or n not in names:\n                self.dirty.discard(n); continue\n            if now - self.geo_t.get(n, 0) < 0.25:\n                continue\n            self.geo_t[n] = now; self.dirty.discard(n)\n            if ob.type in SHAPED:\n                geo.append({\"n\": n, \"geo\": mesh_of(ob, dg)})\n        for g in geo:\n            self.srv.broadcast(dict(g, type=\"geo\"))\n        # selection\n        sel = sorted(ob.name for ob in obs if ob.select_get())\n        act = bpy.context.view_layer.objects.active\n        sk = (tuple(sel), act.name if act else None)\n        if sk != getattr(self, \"_sel\", None):\n            self._sel = sk\n            self.srv.broadcast({\"type\": \"sel\", \"sel\": sel, \"act\": sk[1]})\n        sc = bpy.context.scene\n        fk = (sc.frame_current, sc.frame_start, sc.frame_end, self.playing)\n        if fk != getattr(self, \"_frame\", None):\n            self._frame = fk\n            self.srv.broadcast({\"type\": \"frame\", \"frame\": fk[0], \"fstart\": fk[1], \"fend\": fk[2], \"playing\": self.playing})\n        # the viewport\n        if now > self.view_hold:\n            v = view3d()\n            if v:\n                r3 = v[3]\n                o = orbit_from_view(r3.view_location.copy(), r3.view_rotation.copy(), r3.view_distance)\n                o[\"persp\"] = r3.view_perspective\n                if o != self.last_view:\n                    self.last_view = o\n                    self.srv.broadcast(dict(o, type=\"view\"))\n\n    def step_play(self):\n        sc = bpy.context.scene\n        fps = sc.render.fps / max(1e-6, sc.render.fps_base)\n        now = time.time()\n        if now - self.play_t < 1.0 / fps:\n            return\n        self.play_t = now\n        f = sc.frame_current + 1\n        if f > sc.frame_end:\n            f = sc.frame_start\n        sc.frame_set(f)\n\n    # -- what Cortex Scribe asks for\n    def handle(self, c, m):\n        t = m.get(\"type\")\n        if t == \"_gone\":\n            return\n        if t == \"hello\":\n            if not c.ok:\n                ip = c.addr[0]\n                fl = self.srv.fails.get(ip, [0, 0])\n                if fl[0] >= 5 and time.time() - fl[1] < 60:\n                    c.send({\"type\": \"error\", \"why\": \"wait\", \"msg\": \"Too many wrong codes. Wait a minute.\"}); c.finish(); return\n                if str(m.get(\"code\", \"\")) != self.srv.code:\n                    self.srv.fails[ip] = [fl[0] + 1, time.time()]\n                    c.send({\"type\": \"error\", \"why\": \"code\", \"msg\": \"That code doesn't match the one in Blender (N panel → Cortex Scribe).\"}); c.finish(); return\n                c.ok = True\n            c.send(dict(self.info(), type=\"welcome\"))\n            c.need_scene = True\n            return\n        if not c.ok:\n            c.close(); return\n        rid = m.get(\"id\")\n        res = {}\n        if t == \"scene\":\n            c.need_scene = True\n        elif t == \"select\":\n            names = m.get(\"names\") or []\n            mode = m.get(\"mode\", \"set\")\n            if mode == \"set\":\n                for ob in scene_objects():\n                    ob.select_set(False)\n            for n in names:\n                ob = bpy.data.objects.get(n)\n                if ob and ob.name in bpy.context.view_layer.objects:\n                    ob.select_set(not ob.select_get() if mode == \"toggle\" else True)\n            if names:\n                ob = bpy.data.objects.get(names[-1])\n                if ob and ob.name in bpy.context.view_layer.objects:\n                    bpy.context.view_layer.objects.active = ob\n        elif t == \"xform\":\n            for n, a in m.get(\"objs\") or []:\n                ob = bpy.data.objects.get(n)\n                if ob and isinstance(a, list) and len(a) == 16:\n                    ob.matrix_world = to_blender([float(x) for x in a])\n                    k = self.known.get(n)\n                    if k:\n                        k[\"m\"] = to_three(ob.matrix_world)     # no echo of what Cortex Scribe just did\n            if m.get(\"undo\"):\n                undo_push(\"Move in Cortex Scribe\")\n        elif t == \"add\":\n            res[\"name\"] = add_object(m.get(\"kind\", \"cube\"), m.get(\"at\"))\n            undo_push(\"Add from Cortex Scribe\")\n        elif t == \"delete\":\n            for n in m.get(\"names\") or []:\n                ob = bpy.data.objects.get(n)\n                if ob:\n                    bpy.data.objects.remove(ob, do_unlink=True)\n            undo_push(\"Delete from Cortex Scribe\")\n        elif t == \"duplicate\":\n            new = []\n            for n in m.get(\"names\") or []:\n                ob = bpy.data.objects.get(n)\n                if not ob:\n                    continue\n                cp = ob.copy()\n                if ob.data is not None:\n                    cp.data = ob.data.copy()\n                for col in ob.users_collection:\n                    col.objects.link(cp)\n                cp.location = ob.location + Vector((0.5, 0.5, 0))\n                new.append(cp.name)\n            if new:\n                for ob in scene_objects():\n                    ob.select_set(False)\n                for n in new:\n                    bpy.data.objects[n].select_set(True)\n                bpy.context.view_layer.objects.active = bpy.data.objects[new[-1]]\n            res[\"names\"] = new\n            undo_push(\"Duplicate from Cortex Scribe\")\n        elif t == \"color\":\n            hx = str(m.get(\"c\", \"\"))\n            if len(hx) == 7 and hx.startswith(\"#\"):\n                for n in m.get(\"names\") or []:\n                    ob = bpy.data.objects.get(n)\n                    if ob:\n                        set_color(ob, hx); self.dirty.add(ob.name)\n                undo_push(\"Colour from Cortex Scribe\")\n        elif t == \"hide\":\n            for n in m.get(\"names\") or []:\n                ob = bpy.data.objects.get(n)\n                if ob:\n                    ob.hide_set(bool(m.get(\"on\", True)))\n        elif t == \"showall\":\n            for ob in scene_objects():\n                if ob.hide_get():\n                    ob.hide_set(False)\n        elif t == \"rename\":\n            ob = bpy.data.objects.get(m.get(\"name\", \"\"))\n            if ob and m.get(\"to\"):\n                ob.name = str(m[\"to\"])[:60]\n                res[\"name\"] = ob.name\n        elif t == \"view\":\n            v = view3d()\n            if v:\n                loc, rot, dist = view_from_orbit(m)\n                r3 = v[3]\n                r3.view_location = loc; r3.view_rotation = rot; r3.view_distance = dist\n                if r3.view_perspective == \"CAMERA\":\n                    r3.view_perspective = \"PERSP\"\n                v[2].lock_camera = False\n                v[1].tag_redraw()\n                self.last_view = orbit_from_view(r3.view_location.copy(), r3.view_rotation.copy(), r3.view_distance)\n                self.last_view[\"persp\"] = r3.view_perspective\n                self.view_hold = time.time() + 0.35\n                res[\"viewport\"] = True\n            else:\n                res[\"viewport\"] = False\n        elif t == \"frame\":\n            sc = bpy.context.scene\n            sc.frame_set(int(max(sc.frame_start, min(sc.frame_end, int(m.get(\"frame\", sc.frame_current))))))\n        elif t == \"play\":\n            self.playing = bool(m.get(\"on\"))\n            self.play_t = 0\n        elif t in (\"undo\", \"redo\"):\n            res[\"ok\"] = run_op(\"ed.\" + t)\n            self.all_dirty = True\n        elif t == \"render\":\n            res.update(render_png(m.get(\"quality\", \"quick\")))\n        elif t == \"run\":\n            if not allow_scripts():\n                raise RuntimeError(\"Running scripts from Cortex Scribe is switched off in Blender (N panel → Cortex Scribe).\")\n            undo_push(\"Before a script from Cortex Scribe\")\n            ns = {\"bpy\": bpy, \"C\": bpy.context, \"D\": bpy.data, \"math\": math, \"Vector\": Vector, \"Matrix\": Matrix, \"Quaternion\": Quaternion}\n            try:\n                import mathutils\n                ns[\"mathutils\"] = mathutils\n            except Exception:\n                pass\n            exec(compile(str(m.get(\"code\", \"\")), \"<Cortex Scribe>\", \"exec\"), ns)\n            undo_push(\"Script from Cortex Scribe\")\n            self.all_dirty = True\n        elif t == \"import\":\n            res[\"names\"] = import_meshes(m)\n            undo_push(\"Model from Cortex Scribe\")\n        elif t == \"ping\":\n            pass\n        else:\n            raise RuntimeError(\"Blender doesn't know “%s” (update the Cortex Scribe add-on?)\" % t)\n        if rid is not None:\n            c.send(dict(res, type=\"done\", id=rid, ok=True))\n\n\ndef allow_scripts():\n    try:\n        return bool(bpy.context.preferences.addons[__name__].preferences.allow_scripts)\n    except Exception:\n        return os.environ.get(\"CS_BLENDER_SCRIPTS\", \"1\") != \"0\"\n\n\ndef undo_push(msg):\n    try:\n        bpy.ops.ed.undo_push(message=msg)\n    except Exception:\n        pass\n\n\ndef run_op(path):\n    mod, name = path.split(\".\")\n    op = getattr(getattr(bpy.ops, mod), name)\n    v = view3d()\n    try:\n        if v and hasattr(bpy.context, \"temp_override\"):\n            with bpy.context.temp_override(window=v[0], area=v[1]):\n                op()\n        else:\n            op()\n        return True\n    except Exception:\n        return False\n\n\nPRIMS = {\n    \"cube\": (\"primitive_cube_add\", {\"size\": 1.0}), \"sphere\": (\"primitive_uv_sphere_add\", {\"radius\": 0.5}),\n    \"cylinder\": (\"primitive_cylinder_add\", {\"radius\": 0.5, \"depth\": 1.0}), \"cone\": (\"primitive_cone_add\", {\"radius1\": 0.5, \"depth\": 1.0}),\n    \"torus\": (\"primitive_torus_add\", {\"major_radius\": 0.5, \"minor_radius\": 0.15}), \"plane\": (\"primitive_plane_add\", {\"size\": 2.0}),\n    \"monkey\": (\"primitive_monkey_add\", {\"size\": 1.0}), \"ico\": (\"primitive_ico_sphere_add\", {\"radius\": 0.5}),\n}\n\n\ndef add_object(kind, at):\n    op, kw = PRIMS.get(kind, PRIMS[\"cube\"])\n    loc = pb(at) if isinstance(at, list) and len(at) == 3 else bpy.context.scene.cursor.location.copy()\n    for ob in scene_objects():\n        ob.select_set(False)\n    getattr(bpy.ops.mesh, op)(location=loc, **kw)\n    ob = bpy.context.view_layer.objects.active\n    return ob.name if ob else None\n\n\ndef import_meshes(m):\n    \"\"\"a 3D model from Cortex Scribe: every part becomes a mesh object (in a collection named after the model)\"\"\"\n    col = bpy.data.collections.new(str(m.get(\"name\") or \"Cortex Scribe model\")[:60])\n    bpy.context.scene.collection.children.link(col)\n    names = []\n    for part in m.get(\"meshes\") or []:\n        raw = base64.b64decode(part.get(\"p\", \"\"))\n        if np is not None:\n            pos = np.frombuffer(raw, \"<f4\").reshape(-1, 3)\n            vb = np.stack([pos[:, 0], -pos[:, 2], pos[:, 1]], 1)\n            verts = [tuple(v) for v in vb.tolist()]\n        else:\n            import array\n            a = array.array(\"f\"); a.frombytes(raw)\n            verts = [(a[i], -a[i + 2], a[i + 1]) for i in range(0, len(a), 3)]\n        faces = [(i, i + 1, i + 2) for i in range(0, len(verts) - 2, 3)]\n        me = bpy.data.meshes.new(str(part.get(\"n\") or \"Part\")[:60])\n        me.from_pydata(verts, [], faces)\n        me.update()\n        try:\n            import bmesh\n            bm = bmesh.new(); bm.from_mesh(me)\n            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)\n            bm.to_mesh(me); bm.free()\n        except Exception:\n            pass\n        try:\n            me.shade_smooth()\n            if hasattr(me, \"set_sharp_from_angle\"):\n                me.set_sharp_from_angle(angle=math.radians(35))\n        except Exception:\n            pass\n        ob = bpy.data.objects.new(me.name, me)\n        col.objects.link(ob)\n        mt = part.get(\"m\")\n        if isinstance(mt, list) and len(mt) == 16:\n            ob.matrix_world = to_blender([float(x) for x in mt])\n        mi = part.get(\"mat\") or {}\n        mat = bpy.data.materials.new(me.name)\n        mat.use_nodes = True\n        n = principled(mat)\n        if n:\n            if \"Base Color\" in n.inputs and isinstance(mi.get(\"c\"), str) and len(mi[\"c\"]) == 7:\n                rgb = rgb_of(mi[\"c\"]); n.inputs[\"Base Color\"].default_value = (rgb[0], rgb[1], rgb[2], 1); mat.diffuse_color = (rgb[0], rgb[1], rgb[2], 1)\n            if \"Metallic\" in n.inputs and \"metal\" in mi:\n                n.inputs[\"Metallic\"].default_value = float(mi[\"metal\"])\n            if \"Roughness\" in n.inputs and \"rough\" in mi:\n                n.inputs[\"Roughness\"].default_value = float(mi[\"rough\"])\n            if \"Alpha\" in n.inputs and float(mi.get(\"op\", 1)) < 1:\n                n.inputs[\"Alpha\"].default_value = float(mi[\"op\"])\n        me.materials.append(mat)\n        names.append(ob.name)\n    return names\n\n\ndef render_png(quality):\n    sc = bpy.context.scene\n    r = sc.render\n    keep = (r.filepath, r.resolution_percentage, r.image_settings.file_format)\n    path = os.path.join(tempfile.gettempdir(), \"cortex-scribe-render-%d.png\" % os.getpid())\n    try:\n        if not sc.camera:\n            raise RuntimeError(\"The scene has no camera to render from. Add one in Blender (Add → Camera).\")\n        r.filepath = path\n        r.image_settings.file_format = \"PNG\"\n        if quality == \"quick\":\n            r.resolution_percentage = min(r.resolution_percentage, 50)\n        bpy.ops.render.render(write_still=True)\n        with open(path, \"rb\") as f:\n            data = f.read()\n        return {\"png\": base64.b64encode(data).decode(\"ascii\"), \"w\": int(r.resolution_x * r.resolution_percentage / 100), \"h\": int(r.resolution_y * r.resolution_percentage / 100), \"camera\": sc.camera.name}\n    finally:\n        r.filepath, r.resolution_percentage, r.image_settings.file_format = keep\n        try:\n            os.remove(path)\n        except Exception:\n            pass\n\n\nLINK = Link()\n\n\n# ---------------------------------------------------------------- Blender's side: handlers, timer, panel, preferences\n@bpy.app.handlers.persistent\ndef _on_depsgraph(scene, depsgraph):\n    if not LINK.running:\n        return\n    for u in depsgraph.updates:\n        idb = u.id\n        if isinstance(idb, bpy.types.Object):\n            if u.is_updated_geometry or u.is_updated_shading:\n                LINK.dirty.add(idb.original.name)\n        elif isinstance(idb, (bpy.types.Mesh, bpy.types.Curve, bpy.types.MetaBall)):\n            orig = idb.original\n            for ob in scene_objects():\n                if ob.data == orig:\n                    LINK.dirty.add(ob.name)\n        elif isinstance(idb, (bpy.types.Material, bpy.types.ShaderNodeTree)):\n            for ob in scene_objects():\n                if any(s.material and (s.material == idb.original or s.material.node_tree == idb.original) for s in ob.material_slots):\n                    LINK.dirty.add(ob.name)\n\n\n@bpy.app.handlers.persistent\ndef _on_load(*_):\n    LINK.sid += 1\n    LINK.all_dirty = True\n    LINK.playing = False\n\n\ndef _timer():\n    try:\n        LINK.tick()\n    except Exception:\n        traceback.print_exc()\n    return 0.05\n\n\ndef _autostart():\n    try:\n        prefs = bpy.context.preferences.addons[__name__].preferences\n        if prefs.autostart:\n            LINK.start(prefs.port or PORT)\n    except Exception:\n        LINK.start()\n    return None\n\n\nclass CSLINK_Prefs(bpy.types.AddonPreferences):\n    bl_idname = __name__\n    autostart: bpy.props.BoolProperty(name=\"Start the link when Blender opens\", default=True)\n    allow_scripts: bpy.props.BoolProperty(name=\"Let Cortex Scribe run Python scripts (you see each one there before it runs)\", default=True)\n    port: bpy.props.IntProperty(name=\"Port\", default=PORT, min=1024, max=65535)\n\n    def draw(self, context):\n        self.layout.prop(self, \"autostart\")\n        self.layout.prop(self, \"allow_scripts\")\n        self.layout.prop(self, \"port\")\n\n\nclass CSLINK_OT_start(bpy.types.Operator):\n    bl_idname = \"cortex_scribe.start\"\n    bl_label = \"Start the link\"\n    bl_description = \"Let Cortex Scribe on this computer connect to this Blender\"\n\n    def execute(self, context):\n        try:\n            port = context.preferences.addons[__name__].preferences.port\n        except Exception:\n            port = PORT\n        if not LINK.start(port):\n            self.report({\"ERROR\"}, LINK.state)\n        return {\"FINISHED\"}\n\n\nclass CSLINK_OT_stop(bpy.types.Operator):\n    bl_idname = \"cortex_scribe.stop\"\n    bl_label = \"Stop the link\"\n\n    def execute(self, context):\n        LINK.stop()\n        return {\"FINISHED\"}\n\n\nclass CSLINK_OT_newcode(bpy.types.Operator):\n    bl_idname = \"cortex_scribe.newcode\"\n    bl_label = \"New code\"\n    bl_description = \"Make a new code (Cortex Scribe then asks for it again)\"\n\n    def execute(self, context):\n        try:\n            os.remove(code_file())\n        except Exception:\n            pass\n        if LINK.srv:\n            LINK.srv.code = load_code()\n            for c in list(LINK.srv.clients):\n                c.close()\n        return {\"FINISHED\"}\n\n\nclass CSLINK_PT_panel(bpy.types.Panel):\n    bl_space_type = \"VIEW_3D\"\n    bl_region_type = \"UI\"\n    bl_category = \"Cortex Scribe\"\n    bl_label = \"Cortex Scribe link\"\n\n    def draw(self, context):\n        col = self.layout.column()\n        if LINK.running:\n            n = LINK.apps()\n            col.label(text=(\"Linked with Cortex Scribe\" if n else \"Waiting for Cortex Scribe…\"), icon=\"LINKED\" if n else \"TIME\")\n            col.label(text=\"Code: \" + LINK.srv.code)\n            col.label(text=\"Port %d · this computer only\" % LINK.srv.port)\n            row = col.row(); row.operator(\"cortex_scribe.stop\"); row.operator(\"cortex_scribe.newcode\")\n            col.separator()\n            col.label(text=\"In Cortex Scribe: Blender tab → Connect,\")\n            col.label(text=\"then type the code.\")\n        else:\n            col.label(text=\"The link is off\", icon=\"UNLINKED\")\n            if LINK.state:\n                col.label(text=LINK.state, icon=\"ERROR\")\n            col.operator(\"cortex_scribe.start\")\n        try:\n            col.prop(context.preferences.addons[__name__].preferences, \"allow_scripts\", text=\"Allow scripts from Cortex Scribe\")\n        except Exception:\n            pass\n\n\nCLASSES = (CSLINK_Prefs, CSLINK_OT_start, CSLINK_OT_stop, CSLINK_OT_newcode, CSLINK_PT_panel)\n\n\ndef register():\n    for c in CLASSES:\n        bpy.utils.register_class(c)\n    if _on_depsgraph not in bpy.app.handlers.depsgraph_update_post:\n        bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)\n    if _on_load not in bpy.app.handlers.load_post:\n        bpy.app.handlers.load_post.append(_on_load)\n    if not bpy.app.timers.is_registered(_timer):\n        bpy.app.timers.register(_timer, first_interval=0.5, persistent=True)\n    bpy.app.timers.register(_autostart, first_interval=1.0, persistent=True)\n\n\ndef unregister():\n    LINK.stop()\n    if bpy.app.timers.is_registered(_timer):\n        bpy.app.timers.unregister(_timer)\n    for h, lst in ((_on_depsgraph, bpy.app.handlers.depsgraph_update_post), (_on_load, bpy.app.handlers.load_post)):\n        if h in lst:\n            lst.remove(h)\n    for c in reversed(CLASSES):\n        bpy.utils.unregister_class(c)\n", toml: "schema_version = \"1.0.0\"\n\nid = \"cortex_scribe_link\"\nversion = \"1.0.0\"\nname = \"Cortex Scribe link\"\ntagline = \"Show this scene live in Cortex Scribe and change it from there\"\nmaintainer = \"Kawi (STORM8957)\"\ntype = \"add-on\"\n\nblender_version_min = \"4.2.0\"\n\n# Blender add-ons use Blender's own code, so they are GPL\nlicense = [\"SPDX:GPL-3.0-or-later\"]\n\n[permissions]\nnetwork = \"Talk to Cortex Scribe on this computer (127.0.0.1 only)\"\nfiles = \"Write a rendered picture to the temporary folder and keep the link code in ~/.cortex-scribe\"\n" };
+function zipStore(files) {      // a zip without compression (what Blender's “Install from Disk” needs)
+  const crcT = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
+  const crc = (u) => { let c = 0xffffffff; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const le = (n, b) => { const a = []; for (let i = 0; i < b; i++) a.push((n >>> (8 * i)) & 255); return a; };
+  for (const [name, text] of files) {
+    const data = enc.encode(text), nm = enc.encode(name), c = crc(data);
+    const head = [0x50, 0x4b, 3, 4, ...le(20, 2), ...le(0x800, 2), 0, 0, 0, 0, 0x21, 0, ...le(c, 4), ...le(data.length, 4), ...le(data.length, 4), ...le(nm.length, 2), 0, 0];
+    parts.push(new Uint8Array(head), nm, data);
+    central.push(new Uint8Array([0x50, 0x4b, 1, 2, ...le(20, 2), ...le(20, 2), ...le(0x800, 2), 0, 0, 0, 0, 0x21, 0, ...le(c, 4), ...le(data.length, 4), ...le(data.length, 4), ...le(nm.length, 2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...le(off, 4)]), nm);
+    off += head.length + nm.length + data.length;
+  }
+  const csize = central.reduce((a, x) => a + x.length, 0);
+  const end = new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...le(files.length, 2), ...le(files.length, 2), ...le(csize, 4), ...le(off, 4), 0, 0]);
+  return new Blob([...parts, ...central, end], { type: 'application/zip' });
+}
+async function blDownloadAddon() {
+  if (BLENDER_ADDON.py.startsWith('@@')) { toast('This build has no add-on inside. It is in the Cortex Scribe folder: blender-addon/.'); return; }
+  const blob = zipStore([['cortex_scribe_link/__init__.py', BLENDER_ADDON.py], ['cortex_scribe_link/blender_manifest.toml', BLENDER_ADDON.toml]]);
+  try { await Downloads.save('cortex_scribe_link.zip', blob); toast('Saved cortex_scribe_link.zip. In Blender: Edit → Preferences → Add-ons → Install from Disk… → choose it.'); }
+  catch (e) { toast('Couldn’t save the add-on: ' + ((e && e.message) || e)); }
+}
+function blHelp() {
+  modal({ title: 'Blender link: how to set it up', wide: true, body: [
+    h('p', null, 'A Blender window shows the scene of Blender on your computer live on the page, and changes it: choose, move, turn and resize objects, add and colour them, look through Blender’s cameras, play the animation and render pictures. It works in the desktop app and the browser version (not inside Claude).'),
+    h('ol', { class: 'wl-steps' },
+      h('li', null, h('b', null, 'Once: '), 'Blender tab → ', h('b', null, 'Get the add-on'), '. In Blender: Edit → Preferences → Add-ons → the arrow at the top right → ', h('b', null, 'Install from Disk…'), ' → choose cortex_scribe_link.zip, and tick it. (Blender 3.3 or newer.)'),
+      h('li', null, h('b', null, 'In Blender: '), 'press N in the 3D View → the ', h('b', null, 'Cortex Scribe'), ' tab shows a 6-digit code (the link starts by itself when Blender opens).'),
+      h('li', null, h('b', null, 'Here: '), 'Blender tab → Connect → type the code. It is remembered for next time.'),
+      h('li', null, h('b', null, 'Then: '), h('b', null, 'Blender window'), ' puts the scene on the page. Click an object to choose it (Shift + click for more), then Move (G), Turn (R) or Size (S) and drag. Right-click for everything else.')),
+    h('p', { class: 'hint' }, 'The link only works on this computer, and only with the code. Pictures and textures show in their plain colour; meshes over 400 000 triangles show as a box. Your Blender file is changed only by what you do (Undo in Blender takes it back).')],
+    actions: [{ label: 'Get the add-on', fn: () => { blDownloadAddon(); return false; } }, { label: 'Close', kind: 'primary' }] });
+}
+// the page opened: connect when it has a Blender window
+function blPageOpened() { if (cur && doc && objList((o) => !!o.bl).length) blConnect(); }
+setTimeout(() => { if (BlenderBridge.available && prefs.get('blenderUsed', false) && prefs.get('blenderCode', '')) blConnect(); }, 1500);
+/* for the tests (test35): what the Blender link knows, and where an object is on the screen */
+window.__csBlender = {
+  get state() { return BL.state; }, get info() { return BL.info; }, get err() { return BL.err; },
+  names: () => [...BL.objs.keys()].sort(), shown: () => [...BL.objs.values()].filter((o) => o.meshes.length && o.e.vis).map((o) => o.e.n).sort(),
+  sel: () => [...BL.sel].sort(), m: (n) => (BL.objs.get(n) ? BL.objs.get(n).e.m.slice() : null), color: (n) => { const o = BL.objs.get(n); return o && o.meshes[0] ? '#' + o.meshes[0].material.color.getHexString() : null; },
+  tool: (id) => blTool(id), frame: () => BL.frame, view: () => BL.view,
+  cam(id) { const v = w3View(id); return v && v.st.tgt ? { th: v.st.th, ph: v.st.ph, dist: v.st.dist, tgt: [v.st.tgt.x, v.st.tgt.y, v.st.tgt.z], fov: v.st.fov || 0 } : null; },
+  eye(id) { const c = this.cam(id); if (!c) return null; return [c.tgt[0] + c.dist * Math.sin(c.ph) * Math.sin(c.th), c.tgt[1] + c.dist * Math.cos(c.ph), c.tgt[2] + c.dist * Math.sin(c.ph) * Math.cos(c.th)]; },
+  offset(id, n) { const o = doc && doc.objs[id]; const it = o && itemsForObj(o); const ob = BL.objs.get(n); if (!it || !ob) return null; const x = it.find((i) => i.scene === ob.sc); return x ? x.pos : null; },
+  screenOf(id, n) {
+    const v = w3View(id), ob = BL.objs.get(n); if (!v || !ob || !v.st.tgt) return null;
+    const items = itemsForObj(doc.objs[id]); showOnly(items); V3.scene.updateMatrixWorld(true);
+    const r = v.cv.getBoundingClientRect(), cam = camSetup(v.st, r.width, r.height);
+    const c = blBox(ob).getCenter(new V3.T.Vector3()).add(new V3.T.Vector3(...((items.find((i) => i.scene === ob.sc) || {}).pos || [0, 0, 0]))).project(cam);
+    return [r.left + (c.x + 1) / 2 * r.width, r.top + (1 - c.y) / 2 * r.height];
+  },
+};
 
 /* ================= backup: export everything / import =================
    One JSON file with all notebooks, pages, drawings, sources, chats, scores, fact checks,
@@ -15503,6 +16514,7 @@ $('#joinBtn').addEventListener('click', joinModal);
 function renderCrumbs() {
   const c = $('#crumbs'); c.textContent = '';
   wordLinkPageOpened();   // 49_wordlink.js: link or unlink the open page with Word
+  blPageOpened();         // 54_blender.js: a page with a Blender window connects to Blender
   if (secOpen) { const s = SECTIONS.find((x) => x[0] === secOpen); c.append(h('b', null, s ? s[1] : '')); return; }
   if (!cur || !tree.nodes[cur.id]) return;
   for (const a of ancestors(cur.id)) c.append(h('span', null, a.name), h('span', { 'aria-hidden': 'true' }, '›'));

@@ -59,6 +59,23 @@ check('turned sideways on one side, a new paragraph on the other', r.doc.map((x)
 r = WordSync.merge3([{ k: 'hd', t: 'Kopf' }, W('A'), { k: 'ft', t: '{PAGE}' }], [{ k: 'hd', t: 'Kopf 2026' }, W('A'), { k: 'ft', t: '{PAGE}' }], [{ k: 'hd', t: 'Kopf' }, W('A'), W('Z'), { k: 'ft', t: '{PAGE}' }]);
 check('the header changed here, a paragraph added at the end in Word: the footer stays last', txt(r.doc), 'hd:Kopf 2026 | A | Z | ft:{PAGE}');
 
+// Word's look (version 37): font size and name per word, the main font left out, spacing, multi-line cells with
+// their own formatting, the table's look (column widths, padding, borders)
+check('fmt keeps size and font', WordSync.fmt('f=Segoe UI;z=14.2;b;c=#FF0000'), 'b;c=#ff0000;z=14;f=Segoe UI');
+check('the main font, size and colour are no formatting', WordSync.relMain('b;c=#2b2b2b;z=10.5;f=Calibri', { name: 'Calibri', size: 10.5, color: '#2B2B2B' }), 'b');
+check('spacing: zeros dropped, lists keep their own indent', JSON.stringify(WordSync.norm([{ k: 'p', t: 'a', g: [0, 0, 0, 0, 1] }, { k: 'p', t: 'b', g: [16, 6, 0, 0, 1.1] }, { k: 'li', t: 'c', g: [0, 4, 36, -18, 0] }]).map((x) => x.g || null)), '[null,[16,6,0,0,1.1],[0,4,0,0,0]]');
+const look = { w: [53.55, 160.65, 267.7], pad: [3, 5, 3, 5], bd: [['0.5 #D1D5DB|0.5 #d1d5db|0.5 #d1d5db|0.5 #d1d5db', 'x', '|||'], ['', '', '3 #e4032e|||']] };
+n = WordSync.norm([{ k: 'table', rows: [['Unit', 'Topic\r\nmore', 'C'], ['1', '2', '3']], cr: [[[[1, 'b;c=#ffffff;z=9.5']], 0, 0], [0, 0, 0]], ts: look }])[0];
+check('a table: lines in a cell, formatting per cell, its look', JSON.stringify(n), '{"k":"table","t":"","rows":[["Unit","Topic\\nmore","C"],["1","2","3"]],"cr":[[[[1,"b;c=#ffffff;z=9.5"]],0,0],[0,0,0]],"ts":{"w":[53.5,160.5,267.5],"pad":[3,5,3,5],"bd":[["0.5 #d1d5db|0.5 #d1d5db|0.5 #d1d5db|0.5 #d1d5db","|||","|||"],["|||","|||","3 #e4032e|||"]]}}');
+const sl = WordSync.splitLines('Today is\nTask one', [[2, 'b'], [1, ''], [1, 'i']]);
+check('cell lines and their formatting', JSON.stringify(sl), '[{"t":"Today is","r":[[2,"b"]]},{"t":"Task one","r":[[1,""],[1,"i"]]}]');
+check('…and back', JSON.stringify(WordSync.joinLines(sl)), '{"t":"Today is\\nTask one","r":[[2,"b"],[1,""],[1,"i"]]}');
+const T3 = (rows, cr, ts) => Object.assign({ k: 'table', rows }, cr ? { cr } : {}, ts ? { ts } : {});
+r = WordSync.merge3([T3([['a', 'b']])], [T3([['a1', 'b']], [[[[1, 'b']], 0]])], [T3([['a', 'b']], null, { w: [100, 200] })]);
+check('a cell typed bold here, the look changed in Word: both kept', JSON.stringify(r.doc[0]) + ' / ' + r.conflicts, '{"k":"table","t":"","rows":[["a1","b"]],"cr":[[[[1,"b"]],0]],"ts":{"w":[100,200]}} / 0');
+r = WordSync.merge3([T3([['q', '']], null, look && { w: [10, 20] })], [T3([['q', 'mine']], [[0, [[1, 'u']]]], { w: [10, 20] })], [T3([['n', ''], ['q', '']], [[[[1, 'b']], 0], [0, 0]], { w: [10, 20] })]);
+check('Word adds a row: the cell typed here keeps its formatting', JSON.stringify(r.doc[0].rows) + JSON.stringify(r.doc[0].cr), '[["n",""],["q","mine"]][[[[1,"b"]],0],[0,[[1,"u"]]]]');
+
 // two clients and a stand-in bridge, with random delays and both sides typing
 function rng(seed) { return () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648); }
 async function simulate(seed) {

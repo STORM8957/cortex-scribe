@@ -348,14 +348,21 @@ function floorFor(st, box) {
   st.floor = { k, cx: Math.round(c.x / cell) * cell, cz: Math.round(c.z / cell) * cell };
   st.gy = Math.min(0, box.min.y);
 }
+/* the shared camera for a view's state: orbit (th, ph, dist around tgt) and its own angle of view (st.fov: a Blender
+   camera's, 54_blender.js; normally 40°) */
+function camSetup(st, W, H) {
+  const cam = V3.cam, t = st.tgt;
+  cam.aspect = W / H; cam.fov = st.fov > 1 && st.fov < 170 ? st.fov : 40; cam.updateProjectionMatrix();
+  cam.position.set(t.x + st.dist * Math.sin(st.ph) * Math.sin(st.th), t.y + st.dist * Math.cos(st.ph), t.z + st.dist * Math.sin(st.ph) * Math.cos(st.th));
+  cam.lookAt(t); if (cam.updateMatrixWorld) cam.updateMatrixWorld();
+  return cam;
+}
 function renderState(st, W, H) {
-  const r = V3.r, cam = V3.cam, t = st.tgt;
+  const r = V3.r;
   r.setPixelRatio(1); r.setSize(W, H, false);
-  cam.aspect = W / H; cam.updateProjectionMatrix();
   const f = st.floor;
   const gk = f ? f.k : 1; V3.grid.scale.set(gk, gk, gk); V3.grid.position.set(f ? f.cx : 0, st.gy || 0, f ? f.cz : 0);
-  cam.position.set(t.x + st.dist * Math.sin(st.ph) * Math.sin(st.th), t.y + st.dist * Math.cos(st.ph), t.z + st.dist * Math.sin(st.ph) * Math.cos(st.th));
-  cam.lookAt(t); r.render(V3.scene, cam);
+  r.render(V3.scene, camSetup(st, W, H));
 }
 /* spinning speed in radians per second: Slow is the normal one (a turn in about 25 s) */
 const SPIN_SPEEDS = [['Very slow', 0.12], ['Slow', 0.25], ['Medium', 0.5], ['Fast', 1]];
@@ -377,7 +384,7 @@ function make3DView(host, getItems, opts = {}) {
     const k = clamp((window.devicePixelRatio || 1) * (opts.scale ? opts.scale() : 1), 1, 2.5);
     const W = Math.round(w * k), H = Math.round(hh * k);
     showOnly(items);
-    const key = items.map((i) => i.key).join('|');
+    const key = (opts.key && opts.key()) || items.map((i) => i.key).join('|');   // a Blender window keeps its camera while objects come and go
     if (st.key === '__cam') { const t = {}; fitState(t); st.gy = t.gy; st.floor = t.floor; st.key = key; }
     else if (st.key !== key || !st.tgt) { fitState(st); st.key = key; }
     const fk = key + '#' + items.map((i) => (i.pos || [0, 0, 0]).join(',')).join('|');
@@ -395,7 +402,25 @@ function make3DView(host, getItems, opts = {}) {
   Object.assign(v, {
     draw,
     renderNow() { try { render(); } catch (e) { console.error(e); } },
-    refit() { st.key = null; draw(); },
+    refit() { st.key = null; st.fov = 0; draw(); },
+    /* look from a given camera { th, ph, dist, tgt, fov? } (a Blender camera or Blender's view) */
+    setCam(c) {
+      if (!c || !Array.isArray(c.tgt) || !V3.T) return;
+      const num = (x, d) => (isFinite(+x) ? +x : d);      // 0 is a real angle (a camera looking straight down)
+      st.th = num(c.th, 0); st.ph = clamp(num(c.ph, 1.15), 0.01, Math.PI - 0.01); st.dist = clamp(num(c.dist, 6) || 6, 0.05, 4000);
+      st.tgt = new V3.T.Vector3(+c.tgt[0] || 0, +c.tgt[1] || 0, +c.tgt[2] || 0); st.fov = +c.fov || 0;
+      if (!st.key) st.key = '__cam';
+      draw();
+    },
+    /* a ray from the camera through a point of this view (clientX, clientY), for picking objects */
+    ray(x, y) {
+      const items = getItems(); if (!items || !V3.T || !st.tgt) return null;
+      showOnly(items);
+      const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return null;
+      const cam = camSetup(st, r.width, r.height), rc = new V3.T.Raycaster();
+      rc.setFromCamera(new V3.T.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), cam);
+      return rc;
+    },
     setSpin(on, rate) { v.spin = !!on; if (rate) v.rate = rate; if (v.spin && !v.paused && !loopRaf) loopRaf = requestAnimationFrame(loop); },
     setPaused(p) { v.paused = !!p; if (!v.paused) { draw(); if (v.spin && !loopRaf) loopRaf = requestAnimationFrame(loop); } },
     capture(W, H) {
@@ -417,9 +442,12 @@ function make3DView(host, getItems, opts = {}) {
     try { cv.setPointerCapture(e.pointerId); } catch {}
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     drag = { x: e.clientX, y: e.clientY, button: e.button, moved: false, pan: e.button === 2 || e.shiftKey, th: st.th, ph: st.ph, tgt: st.tgt ? { x: st.tgt.x, y: st.tgt.y, z: st.tgt.z } : null, dist: st.dist };
-    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag.pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag.pinch = Math.hypot(a.x - b.x, a.y - b.y); if (drag.tool) { drag.tool.cancel && drag.tool.cancel(); drag.tool = null; } }
+    // a tool of the window (Blender: move, turn, resize objects) takes the drag instead of turning the view
+    else if (e.button === 0 && !e.shiftKey && opts.toolDown) { const t = opts.toolDown(e, v); if (t) drag.tool = t; }
   });
   cv.addEventListener('pointermove', (e) => {
+    if (drag && drag.tool && ptrs.has(e.pointerId)) { drag.moved = drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) >= 3; if (drag.moved) drag.tool.move(e, v); return; }
     if (!drag || !ptrs.has(e.pointerId) || !st.tgt) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -428,19 +456,21 @@ function make3DView(host, getItems, opts = {}) {
     if (ptrs.size === 2 && drag.pinch) { const [a, b] = [...ptrs.values()]; st.dist = clamp(drag.dist * drag.pinch / Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), 0.3, 400); draw(); return; }
     if (drag.pan && drag.tgt) { const k = st.dist / 700, c = Math.cos(st.th), s2 = Math.sin(st.th); st.tgt.set(drag.tgt.x - c * dx * k, drag.tgt.y + dy * k, drag.tgt.z + s2 * dx * k); }
     else { st.th = drag.th - dx * 0.008; st.ph = clamp(drag.ph - dy * 0.008, 0.08, Math.PI - 0.08); }
-    draw();
+    draw(); if (opts.onTurned) opts.onTurned(v);
   });
   const up = (e) => {
     if (drag && ptrs.has(e.pointerId)) {
+      if (drag.tool) { drag.tool.up(e, v, drag.moved); ptrs.delete(e.pointerId); if (!ptrs.size) drag = null; return; }
       if (drag.button === 2 && !drag.moved && opts.onContext && e.type === 'pointerup') opts.onContext(e);
-      else if (drag.moved) camSaved();
+      else if (drag.button === 0 && !drag.moved && opts.onClick && e.type === 'pointerup') opts.onClick(e, v);
+      else if (drag.moved) { camSaved(); if (opts.onTurned) opts.onTurned(v); }
     }
     ptrs.delete(e.pointerId); if (!ptrs.size) drag = null;
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
   cv.addEventListener('dblclick', (e) => { e.stopPropagation(); v.refit(); camSaved(); });
-  cv.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); st.dist = clamp(st.dist * Math.exp(e.deltaY * 0.0012), 0.3, 400); draw(); camSaved(); }, { passive: false });
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); st.dist = clamp(st.dist * Math.exp(e.deltaY * 0.0012), 0.3, 400); draw(); camSaved(); if (opts.onTurned) opts.onTurned(v); }, { passive: false });
   ro = window.ResizeObserver ? new ResizeObserver(() => draw()) : null;
   if (ro) ro.observe(cv);
   V3.views.add(v);
@@ -462,6 +492,7 @@ function itemsForModel(m) {
 function itemsForObj(o) {
   if (o.camOf) { const src = doc && doc.objs[o.camOf]; if (src && !src.del && !src.camOf) { const it = itemsForObj(src); if (it) return it.map((x) => ({ ...x, xray: !!o.xray })); } }
   const xr = !!o.xray;
+  if (o.bl) return blItems(o, xr);      // a Blender window: the objects come live from Blender (54_blender.js)
   if (o.scene && Array.isArray(o.scene.parts)) return [{ scene: o.scene, pos: [0, 0, 0], key: o.id + ':s', xray: xr }, ...(o.links || []).filter((l) => l && l.scene && Array.isArray(l.scene.parts)).map((l, i) => ({ scene: l.scene, pos: l.pos || [0, 0, 0], key: o.id + ':l' + i, xray: xr }))];
   const m = model3D(o.model); return m ? itemsForModel(m).map((it) => ({ ...it, xray: xr })) : null;
 }
@@ -495,6 +526,7 @@ function make3DWindow(o, s) {
   body.append(stage, msg, recBadge);
   el.append(h('div', { class: 'w3-head', title: 'Drag here to move the window. Right-click for more.' }, del, name, cmdB, disB, linkB, expB), body, cmdRow);
   el._w3 = { name, body, stage, fallback, media, video, msg, recBadge, del, cmdB, disB, linkB, cmdRow, view: null, scene: null, mediaKey: null };
+  blDecorate(el);       // the Blender tools (shown only in Blender windows)
   winKit(el, body, stage, () => doc && doc.objs[oid()], s).watchVideo(video);
   v3Init().then((ok) => {
     if (!ok) { update3DWindow(el, doc && doc.objs[oid()]); return; }
@@ -505,7 +537,13 @@ function make3DWindow(o, s) {
       onDown: (e) => { if (e && e.ctrlKey) return; const id = oid(); if (!cur || !(sel.surf === s && sel.ids.has(id))) selectOnly(s, [id]); },
       onContext: (e) => { const id = oid(); if (e.ctrlKey && cur && !cur.ro) return ctrlPick(s, id); if (!(sel.surf === s && sel.ids.has(id))) selectOnly(s, [id]); openMenu(pointAnchor(e.clientX, e.clientY), selMenuItems()); },
       onCam: (cam) => { const ob = doc && doc.objs[oid()]; if (!ob || !cur || cur.ro) return; ob.cam = cam; saveDoc('main'); },
+      // Blender windows (54_blender.js): the camera stays while objects change; click to select, tools to move them
+      key: () => blViewKey(oid()),
+      toolDown: (e, v) => blToolDown(oid(), e, v),
+      onClick: (e, v) => blClick(oid(), e, v),
+      onTurned: (v) => blTurned(oid(), v),
     });
+    blWindowReady(el, oid());
     body.append(recBadge);
     update3DWindow(el, doc && doc.objs[oid()]);
   });
@@ -541,6 +579,7 @@ function update3DWindow(el, o) {
   if (showLive && !live && o.src) w.fallback.src = resolveSrc(o.src);
   w.msg.hidden = !showLive || live || !!o.src || V3.ok === null;
   w.msg.textContent = V3.ok === false ? '3D can’t start in this browser.' : 'This 3D model belongs to another notebook.';
+  blUpdateWindow(el, o, showLive, live);
   if (w.view) {
     w.view.cv.hidden = !showLive || !live;
     w.view.setPaused(!showLive && o.engineOff !== false);
@@ -555,6 +594,7 @@ function update3DWindow(el, o) {
 async function cmdWin(id, text, row) {
   id = srcOf(id);
   const o = doc && doc.objs[id]; if (!o || cur.ro) return;
+  if (blRoot(o)) return blCmd(id, text, row);      // a Blender window: the AI writes a Blender script (54_blender.js)
   text = String(text || '').trim(); if (!text) return;
   if (!aiReady()) return;
   const base = o.scene || (model3D(o.model) || {}).scene;

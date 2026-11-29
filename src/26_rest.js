@@ -290,6 +290,7 @@ $('#joinBtn').addEventListener('click', joinModal);
 function renderCrumbs() {
   const c = $('#crumbs'); c.textContent = '';
   wordLinkPageOpened();   // 49_wordlink.js: link or unlink the open page with Word
+  blPageOpened();         // 54_blender.js: a page with a Blender window connects to Blender
   if (secOpen) { const s = SECTIONS.find((x) => x[0] === secOpen); c.append(h('b', null, s ? s[1] : '')); return; }
   if (!cur || !tree.nodes[cur.id]) return;
   for (const a of ancestors(cur.id)) c.append(h('span', null, a.name), h('span', { 'aria-hidden': 'true' }, '›'));

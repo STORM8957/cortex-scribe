@@ -17,6 +17,7 @@ async def shot(page, name):
     if SHOTS: await page.screenshot(path=os.path.join(SHOTS, name))
 OFFICE = open(os.path.join(HERE, 'mock_office.js')).read()
 TXT = 'Die Zelle teilt sich in zwei Tochterzellen.'
+LOOK = {k: {'type': 'Single', 'color': '#D1D5DB', 'width': 0.5} for k in ('Top', 'Right', 'Bottom', 'Left')}
 INIT = {'url': 'C:\\Users\\Kawi\\Documents\\Dossier.docx',
         'setup': {'orientation': 'Landscape', 'pageWidth': 841.9, 'pageHeight': 595.3, 'topMargin': 56.7, 'bottomMargin': 56.7, 'leftMargin': 70.9, 'rightMargin': 70.9},
         'head': [{'text': 'Biologie Dossier', 'align': 'Right'}],
@@ -25,8 +26,13 @@ INIT = {'url': 'C:\\Users\\Kawi\\Documents\\Dossier.docx',
     {'text': 'Zellteilung', 'style': 'Heading1'},
     {'text': TXT, 'f': [''] * 4 + ['c=#c00000'] * 5 + [''] * 20 + ['h=#ffff00'] * 14},
     {'text': 'Mitte', 'align': 'Centered', 'fmt': 'b;i'},
-    {'text': 'Phase', 'table': 1, 'r': 0, 'c': 0, 'shade': '#D9E2F3'}, {'text': 'Dauer', 'table': 1, 'r': 0, 'c': 1, 'shade': '#D9E2F3'},
-    {'text': 'Anfang', 'table': 1, 'r': 1, 'c': 0}, {'text': '5 min', 'table': 1, 'r': 1, 'c': 1},
+    {'text': 'Groß und luftig', 'fmt': 'b;z=16', 'sp': [12, 6, 0, 0, 13.2]},
+    # a table with Word's look: column widths, padding, grey borders, a thick red left border, a row height, a small bold
+    # header, a cell with two lines
+    {'text': 'Phase', 'table': 1, 'r': 0, 'c': 0, 'shade': '#D9E2F3', 'fmt': 'b;z=9.5', 'cw': 120, 'pad': [3, 5, 3, 5], 'bd': LOOK},
+    {'text': 'Dauer', 'table': 1, 'r': 0, 'c': 1, 'shade': '#D9E2F3', 'fmt': 'b;z=9.5', 'cw': 200, 'bd': LOOK},
+    {'text': 'Anfang', 'table': 1, 'r': 1, 'c': 0, 'rh': 40, 'bd': dict(LOOK, Left={'type': 'Single', 'color': '#E4032E', 'width': 1.5}), 'sp': [1, 2, 0, 0, 12]}, {'text': 'Prophase', 'table': 1, 'r': 1, 'c': 0, 'sp': [1, 2, 0, 0, 12]},
+    {'text': '5 min', 'table': 1, 'r': 1, 'c': 1, 'bd': LOOK},
     {'text': 'Schluss.'}]}
 OLD = {'url': 'C:\\Users\\Kawi\\Documents\\Alt.docx', 'noDesktopApi': True, 'noApi15': True,
        'setup': {'pageWidth': 612, 'pageHeight': 792, 'topMargin': 72, 'bottomMargin': 72, 'leftMargin': 72, 'rightMargin': 72},
@@ -119,6 +125,46 @@ async def main():
             must['word alignment and bold'] = 'text-align: center' in p2 and '<b>' in p2 and '<i>' in p2
             must['word cell colours'] = cells[:2] == ['rgb(217, 226, 243)', 'rgb(217, 226, 243)'] and cells[2] == ''
             await shot(pg, 'wl_fmt_1_page.png'); await shot(word, 'wl_fmt_1_word.png')
+
+            # 1b. typing in a linked table cell: the letters stay in order and the cursor doesn't jump to the left while
+            # Word keeps echoing the change back (the "text pushed to the left" bug)
+            empty = await pg.evaluate("""(() => { const tds = [...document.querySelectorAll('.flow table.wtable td')]; const td = tds[1]; td.textContent = ''; const i = tds.indexOf(td); td.focus(); const r = document.createRange(); r.selectNodeContents(td); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return i; })()""")
+            await pg.wait_for_timeout(300)
+            for ch in 'Zytoplasma':
+                await pg.keyboard.type(ch); await pg.wait_for_timeout(90)
+            await pg.wait_for_timeout(1600)
+            typed = await pg.evaluate("document.querySelectorAll('.flow table.wtable td')[%d].textContent" % empty)
+            inword = await until(word, "fakeWord.rows(1).flat().some(c => c === 'Zytoplasma')")
+            print('typing in a linked cell: stays in order:', typed, '| reached Word:', inword)
+            must['typing in a linked cell is not reversed'] = typed == 'Zytoplasma' and inword
+
+            # 1c. Word's look on the page (version 37): sizes, spacing, the table's widths, padding, borders, row height,
+            # a cell with two lines; linking changes nothing in Word; a new line typed in the cell becomes a paragraph there
+            look = await pg.evaluate("""(() => { const tb = document.querySelector('.flow table.wtable'), td = [...tb.querySelectorAll('td')], g = [...document.querySelectorAll('.flow p')].find(p => p.textContent.startsWith('Groß'));
+              return { wts: !!tb.dataset.wts, w0: td[0].style.width, pad: td[0].style.padding, red: td[2].style.borderLeft, grey: td[1].style.borderTop, h: td[2].style.height,
+                lines: td[2].querySelectorAll('p').length, head: td[0].innerHTML, big: g && g.outerHTML }; })()""")
+            print('Word look on the page:', look)
+            must['word table look'] = look['wts'] and look['w0'] == '120pt' and look['pad'] == '3pt 5pt' and look['red'].startswith('1.5pt solid') and look['grey'].startswith('0.5pt solid') and look['h'] == '40pt' and look['lines'] == 2
+            must['word sizes and spacing'] = 'font-size: 9.5pt' in look['head'] and '<b>' in look['head'] and 'font-size: 16pt' in look['big'] and 'margin-top: 12pt' in look['big'] and 'data-wg="12,6,0,0,1.1"' in look['big']
+            same = await word.evaluate("""(() => { const I = window.FAKE_WORD_INIT.paras, D = fakeWord.dump(); return D.filter(q => q.text !== 'Zytoplasma' && !q.text.startsWith('Zytoplasma')).every((q) => { const p = I.find(x => x.text === q.text); return !p || JSON.stringify(q.sp) === JSON.stringify(p.sp || [0, 0, 0, 0, 12]); }) && fakeWord.cellFmt(1, 0, 0) === 'Phase:b;z=9.5'; })()""")
+            print('linking leaves Word’s spacing and formatting as they were:', same, await word.evaluate("fakeWord.cellFmt(1, 0, 0)"))
+            must['linking leaves Word as it was'] = same
+            await pg.evaluate("""(() => { const td = document.querySelectorAll('.flow table.wtable td')[2], p = td.querySelectorAll('p')[1]; const r = document.createRange(); r.selectNodeContents(p); r.collapse(false); td.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()""")
+            await pg.keyboard.press('Enter')
+            for ch in 'Metaphase': await pg.keyboard.type(ch); await pg.wait_for_timeout(70)
+            got = await until(word, "fakeWord.rows(1)[1][0] === 'Anfang\\nProphase\\nMetaphase'")
+            print('a new line in a cell → a new paragraph in Word:', got, await word.evaluate("JSON.stringify(fakeWord.rows(1)[1][0])"), await word.evaluate('fakeWord.errors'))
+            must['new line in a cell to Word'] = got
+            await word.evaluate("fakeWord.cellLines(1, 1, 1, ['5 min', 'oder länger'])")
+            got = await until(pg, "document.querySelectorAll('.flow table.wtable td')[3].querySelectorAll('p').length === 2 && document.querySelectorAll('.flow table.wtable td')[3].innerText.includes('oder länger')")
+            print('two lines in a Word cell → two lines here:', got)
+            must['cell lines from Word'] = got
+            await pg.evaluate("""(() => { const p = [...document.querySelectorAll('.flow p')].find(x => x.textContent.startsWith('Groß')); const r = document.createRange(), t = p.querySelector('b').firstChild; r.setStart(t, 9); r.setEnd(t, 15);
+              const sp = document.createElement('span'); sp.style.fontSize = '20pt'; r.surroundContents(sp); })()""")
+            got = await until(word, "fakeWord.fmt(fakeWord.list().findIndex(p => p.text.startsWith('Groß'))).includes('luftig:b;z=20')")
+            print('a bigger word here → Word:', got, await word.evaluate("fakeWord.fmt(fakeWord.list().findIndex(p => p.text.startsWith('Groß')))"))
+            must['font size to Word'] = got
+            await shot(pg, 'wl_fmt_1c_page.png'); await shot(word, 'wl_fmt_1c_word.png')
 
             # 2. page → Word: bold + blue on a word, right alignment, a header change, page numbers, a new size
             await pg.evaluate("""(() => { const p = [...document.querySelectorAll('.flow p')].find(x => x.textContent.startsWith('Schluss')); const t = p.firstChild;

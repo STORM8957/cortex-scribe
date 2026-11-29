@@ -12,7 +12,9 @@
   const $ = (id) => document.getElementById(id);
   const STYLE = { p: 'Normal', h1: 'Heading1', h2: 'Heading2', h3: 'Heading3', li: 'ListBullet', ol: 'ListNumber' };
   const ALIGN_IN = { Centered: 'c', Right: 'r', Justified: 'j' }, ALIGN_OUT = { c: 'Centered', r: 'Right', j: 'Justified' };
-  const FONT = ['bold', 'italic', 'underline', 'strikeThrough', 'color', 'highlightColor'];
+  const FONT = ['bold', 'italic', 'underline', 'strikeThrough', 'color', 'highlightColor', 'size', 'name'];
+  const PARA = 'items/spaceBefore,items/spaceAfter,items/leftIndent,items/firstLineIndent,items/lineSpacing';
+  let MAIN = null;     // the document's main font { name, size, color }: fmt leaves it out (WordSync.relMain)
   const loadList = (pre) => FONT.map((f) => pre + 'font/' + f).join(',');
   const has = (set, v) => { try { return Office.context.requirements.isSetSupported(set, v); } catch { return false; } };
   const hex = (v) => { v = String(v || '').toLowerCase(); return /^#[0-9a-f]{6}$/.test(v) ? v : null; };
@@ -23,9 +25,11 @@
     if (!loose && (f.bold == null || f.italic == null || f.underline == null || f.underline === '' || f.strikeThrough == null || f.color == null || f.color === '' || f.highlightColor === '')) return null;
     const out = [];
     if (f.bold) out.push('b'); if (f.italic) out.push('i'); if (f.underline && f.underline !== 'None') out.push('u'); if (f.strikeThrough) out.push('s');
-    const c = hex(f.color); if (c && c !== '#000000') out.push('c=' + c);
+    const c = hex(f.color); if (c && (c !== '#000000' || (MAIN && MAIN.color && MAIN.color !== '#000000'))) out.push('c=' + c);
     const h = f.highlightColor ? (hex(f.highlightColor) || HL[String(f.highlightColor).toLowerCase()] || null) : null; if (h) out.push('h=' + h);
-    return WordSync.fmt(out.join(';'));
+    if (f.size > 0) out.push('z=' + f.size);
+    if (f.name) out.push('f=' + f.name);
+    return WordSync.relMain(out.join(';'), MAIN);
   }
   /* runs over the words of t: one fmt for all (uniform), or from the word ranges [{ text, f }] */
   function runsFor(t, uniform, ranges) {
@@ -43,15 +47,31 @@
     return WordSync.runsOf(list);
   }
   /* set a Word font to fmt f; have = what is there (a fmt, or undefined when not known), colors = it had a colour */
-  function applyFont(font, f, have, colors) {
+  function applyFont(font, f, have, colors, sized) {
     const want = (k) => WordSync.fmtGet(f, k), had = (k) => (have == null ? undefined : WordSync.fmtGet(have, k));
     for (const [k, prop, on, off] of [['b', 'bold', true, false], ['i', 'italic', true, false], ['u', 'underline', 'Single', 'None'], ['s', 'strikeThrough', true, false]]) {
       const w = !!want(k); if (have == null || w !== !!had(k)) font[prop] = w ? on : off;
     }
     const c = want('c');
-    if (c) { if (c !== had('c')) font.color = c; } else if ((have != null && had('c')) || (have == null && colors)) font.color = '#000000';
+    if (c) { if (c !== had('c')) font.color = c; } else if ((have != null && had('c')) || (have == null && colors)) font.color = (MAIN && MAIN.color) || '#000000';
     const h = want('h');
     if (h) { if (h !== had('h')) font.highlightColor = h; } else if (have == null || had('h')) font.highlightColor = null;
+    // size and font: back to the document's main font when the word has none of its own
+    const z = want('z');
+    if (z) { if (z !== had('z')) font.size = z; } else if (MAIN && MAIN.size && ((have != null && had('z')) || (have == null && sized))) font.size = MAIN.size;
+    const fn = want('f');
+    if (fn) { if (fn !== had('f')) font.name = fn; } else if (MAIN && MAIN.name && ((have != null && had('f')) || (have == null && sized))) font.name = MAIN.name;
+  }
+  /* a paragraph's spacing (points) → g, and back (WordSync.norm drops all-zero); line spacing: Word gives points, 12 = single */
+  const gOf = (p) => [p.spaceBefore, p.spaceAfter, p.leftIndent, p.firstLineIndent, p.lineSpacing > 0 ? p.lineSpacing / 12 : 0];
+  function applySpacing(para, want, was) {
+    const w = want || [0, 0, 0, 0, 0], h = was || null;
+    const at = (x, i) => (x ? x[i] || 0 : 0);
+    if (!h || at(w, 0) !== at(h, 0)) para.spaceBefore = at(w, 0);
+    if (!h || at(w, 1) !== at(h, 1)) para.spaceAfter = at(w, 1);
+    if (!h || at(w, 2) !== at(h, 2)) para.leftIndent = at(w, 2);
+    if (!h || at(w, 3) !== at(h, 3)) para.firstLineIndent = at(w, 3);
+    if (!h || at(w, 4) !== at(h, 4)) para.lineSpacing = (at(w, 4) || 1) * 12;
   }
   const uniformOf = (p) => { const ws = WordSync.words(p.t), l = WordSync.perWord(p.r, ws.length).filter((f, i) => /\S/.test(ws[i])); const set = new Set(l); return set.size <= 1 ? (l[0] || '') : undefined; };
   const anyOf = (p, k) => !!(p && p.r && p.r.some((x) => WordSync.fmtGet(x[1], k)));
@@ -185,7 +205,7 @@
   /* the document as Cortex Scribe sees it, plus where each item is in Word's paragraph list */
   async function readIn(ctx) {
     const ps = ctx.document.body.paragraphs;
-    ps.load('items/text,items/styleBuiltIn,items/isListItem,items/tableNestingLevel,items/alignment,' + loadList('items/'));
+    ps.load('items/text,items/styleBuiltIn,items/isListItem,items/tableNestingLevel,items/alignment,' + PARA + ',' + loadList('items/'));
     const tbs = ctx.document.body.tables;
     tbs.load('items/values,items/nestingLevel');
     await ctx.sync();
@@ -199,10 +219,47 @@
     // paragraphs with mixed formatting: word by word
     const uni = items.map((p) => (p.tableNestingLevel > 0 ? '' : fontFmt(p.font)));
     const words = items.map((p, i) => { if (uni[i] !== null) return null; const r = p.getTextRanges([' '], true); r.load('items/text,' + loadList('items/')); return r; });
-    // the colours of table cells (not for very big tables)
+    await ctx.sync();      // pictures, lists and words first, so a table this Word can't describe doesn't take them along
+    // the cells of tables (not for very big tables): their lines and formatting, colours, borders, widths, padding
     let cellsLeft = 600;
-    const shades = tops.map((tb) => { if (!cellsOk) return null; const n = tb.values.reduce((a, r) => a + r.length, 0); if (n > cellsLeft) return null; cellsLeft -= n; return tb.values.map((r, ri) => r.map((_, ci) => tb.getCell(ri, ci).load('shadingColor'))); });
-    await ctx.sync();
+    const SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+    const looks = tops.map((tb) => {
+      if (!cellsOk) return null; const n = tb.values.reduce((a, r) => a + r.length, 0); if (n > cellsLeft) return null; cellsLeft -= n;
+      const cells = tb.values.map((r, ri) => r.map((_, ci) => {
+        const cell = tb.getCell(ri, ci); cell.load('shadingColor,columnWidth');
+        const paras = cell.body.paragraphs; paras.load('items/text,' + PARA + ',' + loadList('items/'));
+        return { cell, paras, bd: SIDES.map((sd) => cell.getBorder(sd).load('type,color,width')) };
+      }));
+      const c0 = tb.getCell(0, 0), pad = SIDES.map((sd) => c0.getCellPadding(sd));
+      const trs = tb.rows; trs.load('items/preferredHeight');
+      return { cells, pad, trs };
+    });
+    // if this Word can't tell a table's look (an unusual table, an older Word), the tables come across plainly
+    try { await ctx.sync(); } catch (e) { console.warn('table look', e); looks.fill(null); await ctx.sync(); }
+    // cell lines with mixed formatting: word by word
+    const cellWords = looks.map((lk) => lk && lk.cells.map((r) => r.map((c) => c.paras.items.map((p) => { if (fontFmt(p.font) !== null) return null; const w = p.getTextRanges([' '], true); w.load('items/text,' + loadList('items/')); return w; }))));
+    if (cellWords.some((t) => t && t.some((r) => r.some((c) => c.some(Boolean))))) {
+      try { await ctx.sync(); } catch (e) { console.warn('cell words', e); cellWords.forEach((t, i) => { if (t) cellWords[i] = t.map((r) => r.map((c) => c.map(() => null))); }); }
+    }
+    const side = (b) => (b && b.type && b.type !== 'None' && b.width > 0 ? Math.round(b.width * 100) / 100 + ' ' + (hex(b.color) || '#000000') : '');
+    const tableOf = (lk, ws) => {
+      const rows = [], sh = [], cr = [], bd = [], cg = [];
+      lk.cells.forEach((r, ri) => {
+        rows.push([]); sh.push([]); cr.push([]); bd.push([]); cg.push([]);
+        r.forEach((c, ci) => {
+          const lines = c.paras.items.map((p, k) => {
+            const t = WordSync.clean(p.text), w = ws[ri][ci][k];
+            return { t, r: w ? runsFor(t, null, w.items.map((x) => ({ text: x.text, f: fontFmt(x.font, true) }))) : runsFor(t, fontFmt(p.font) || '', null) };
+          });
+          const j = WordSync.joinLines(lines.length ? lines : [{ t: '' }]);
+          rows[ri].push(j.t); cr[ri].push(j.r || 0); sh[ri].push(hex(c.cell.shadingColor) || ''); bd[ri].push(c.bd.map(side).join('|'));
+          const p0 = c.paras.items[0], g0 = p0 ? gOf(p0) : null; cg[ri].push(g0 ? [g0[0], g0[1], g0[4]].join(',') : '');
+        });
+      });
+      const w = lk.cells[0].map((c) => c.cell.columnWidth), pad = lk.pad.map((x) => x.value);
+      const rh = lk.trs.items.map((r) => (r.preferredHeight > 0 ? r.preferredHeight : 0));
+      return { k: 'table', t: '', rows, sh, cr, ts: { w: lk.cells.every((r) => r.length === w.length) ? w : undefined, pad, bd, cg, rh } };
+    };
     const doc = [], map = [];
     for (let i = 0; i < items.length; i++) {
       const p = items[i];
@@ -213,8 +270,8 @@
           if (pics[i].items.length) last.pics = true;
           continue;
         }
-        const tsh = cellsOk ? shades[ti] : null, tb = cellsOk ? tops[ti++] : null;
-        doc.push(tb ? { k: 'table', t: '', rows: tb.values, sh: tsh ? tsh.map((r) => r.map((c) => hex(c.shadingColor) || '')) : undefined } : { k: 'p', t: '', lock: 'table' });
+        const lk = cellsOk ? looks[ti] : null, lw = cellsOk ? cellWords[ti] : null, tb = cellsOk ? tops[ti++] : null;
+        doc.push(tb ? (lk ? tableOf(lk, lw) : { k: 'table', t: '', rows: tb.values }) : { k: 'p', t: '', lock: 'table' });
         map.push({ start: i, end: i, table: true, tbl: tb, text: WordSync.clean(p.text), pics: pics[i].items.length > 0 });
         continue;
       }
@@ -222,7 +279,7 @@
       const ls = lists[i] && !lists[i].isNullObject ? lists[i].listString : '';
       const t = WordSync.clean(p.text);
       const r = words[i] ? runsFor(t, null, words[i].items.map((x) => ({ text: x.text, f: fontFmt(x.font, true) }))) : runsFor(t, uni[i], null);
-      doc.push({ k: kindOf(p, ls), t, a: ALIGN_IN[p.alignment], r }); map.push({ start: i, end: i, list: !!p.isListItem });
+      doc.push({ k: kindOf(p, ls), t, a: ALIGN_IN[p.alignment], r, g: gOf(p) }); map.push({ start: i, end: i, list: !!p.isListItem });
     }
     map.forEach((m, j) => {      // a table with a picture inside stays locked as a whole, so the picture is never lost
       if (!m.table) return;
@@ -245,17 +302,19 @@
     try {
       return await Word.run(async (ctx) => {
         const ps = ctx.document.body.paragraphs;
-        ps.load('items/font/name,items/font/size,items/text,items/tableNestingLevel');
+        ps.load('items/font/name,items/font/size,items/font/color,items/text,items/tableNestingLevel');
         await ctx.sync();
-        const count = new Map();
+        const count = new Map(), colors = new Map();
         for (const p of ps.items) {
-          if (p.tableNestingLevel > 0 || !p.text.trim() || !p.font || !p.font.name || !(p.font.size > 0)) continue;
-          const k = p.font.name + '|' + p.font.size; count.set(k, (count.get(k) || 0) + p.text.length);
+          if (p.tableNestingLevel > 0 || !p.text.trim() || !p.font) continue;
+          if (p.font.name && p.font.size > 0) { const k = p.font.name + '|' + p.font.size; count.set(k, (count.get(k) || 0) + p.text.length); }
+          const c = hex(p.font.color); if (c) colors.set(c, (colors.get(c) || 0) + p.text.length);
         }
         const best = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
         if (!best) return null;
         const [name, size] = best[0].split('|');
-        return { name, size: +size };
+        const color = ([...colors.entries()].sort((a, b) => b[1] - a[1])[0] || [])[0];
+        return WordSync.mainOf({ name, size: +size, color: color || '#000000' });
       });
     } catch { return null; }
   }
@@ -269,7 +328,7 @@
       await writeSetup(ctx, target.find((p) => p.k === 'setup'), all.st);
       if (all.hf) writeHF(all.hf, target);
       target = target.filter((p) => p.k !== 'setup' && p.k !== 'hd' && p.k !== 'ft');
-      const fresh = [], fmtJobs = [];
+      const fresh = [], fmtJobs = [], cellJobs = [];
       const last = items.length - 1;
       for (const hk of WordSync.hunks(cur, target).reverse()) {     // from the end, so earlier positions stay right
         // tables: only the cells that differ are written; tables themselves are added or removed only in Word
@@ -279,8 +338,15 @@
           const was = cur[At[j]], want = Tt[j], tbl = map[At[j]].tbl;
           if (!tbl || WordSync.shape(was) !== WordSync.shape(want)) continue;
           const shOf = (x, ri, ci) => (x.sh && x.sh[ri] && x.sh[ri][ci]) || '';
+          const crOf = (x, ri, ci) => JSON.stringify((x.cr && x.cr[ri] && x.cr[ri][ci]) || 0);
           want.rows.forEach((r, ri) => r.forEach((c, ci) => {
-            if (was.rows[ri][ci] !== c) tbl.getCell(ri, ci).value = c;
+            const old = was.rows[ri][ci];
+            if (old !== c || crOf(was, ri, ci) !== crOf(want, ri, ci)) {
+              // one line → the cell's value (as before); several lines → line by line (a paragraph each), then the formatting
+              if (old !== c && !/\n/.test(old) && !/\n/.test(c)) tbl.getCell(ri, ci).value = c;
+              const paras = tbl.getCell(ri, ci).body.paragraphs; paras.load('items/text');
+              cellJobs.push({ paras, want: WordSync.splitLines(c, want.cr && want.cr[ri] && want.cr[ri][ci]), lines: old !== c && (/\n/.test(old) || /\n/.test(c)), colors: /c=/.test(crOf(was, ri, ci) + crOf(want, ri, ci)) });
+            }
             if (shOf(was, ri, ci) !== shOf(want, ri, ci)) tbl.getCell(ri, ci).shadingColor = shOf(want, ri, ci) || '#FFFFFF';
           }));
         }
@@ -295,7 +361,8 @@
             if (map[A[j]].list && (want.k !== 'li' && want.k !== 'ol')) para.detachFromList();
           }
           if ((was.a || '') !== (want.a || '')) para.alignment = ALIGN_OUT[want.a] || 'Left';
-          if (was.t !== want.t || JSON.stringify(was.r || null) !== JSON.stringify(want.r || null) || was.k !== want.k) fmtJobs.push({ para, want, have: was.t === want.t && was.k === want.k ? uniformOf(was) : undefined, colors: anyOf(was, 'c') });
+          if (want.g && JSON.stringify(was.g || null) !== JSON.stringify(want.g)) applySpacing(para, want.g, was.g);
+          if (was.t !== want.t || JSON.stringify(was.r || null) !== JSON.stringify(want.r || null) || was.k !== want.k) fmtJobs.push({ para, want, have: was.t === want.t && was.k === want.k ? uniformOf(was) : undefined, colors: anyOf(was, 'c'), sized: anyOf(was, 'z') || anyOf(was, 'f') });
         }
         let ref = n ? items[map[A[n - 1]].start] : (hk.a0 > 0 ? items[map[hk.a0 - 1].end] : null);
         let refTable = !n && hk.a0 > 0 && map[hk.a0 - 1].table;
@@ -303,6 +370,7 @@
           const np = !ref ? ctx.document.body.insertParagraph(want.t, 'Start') : refTable ? ref.parentTable.insertParagraph(want.t, 'After') : ref.insertParagraph(want.t, 'After');
           np.styleBuiltIn = STYLE[want.k];
           if (want.a) np.alignment = ALIGN_OUT[want.a];
+          if (want.g) applySpacing(np, want.g, null);
           fresh.push({ p: np, k: want.k });
           if (want.r) fmtJobs.push({ para: np, want, have: undefined, colors: false, fresh: true });
           ref = np; refTable = false;
@@ -314,7 +382,20 @@
         }
       }
       await ctx.sync();
-      // a new paragraph written after a list item can come out as a list item: take it out of the list again
+      // table cells: their lines (a paragraph each; Word keeps at least one) and the formatting of every line
+      if (cellJobs.length) {
+        const more = [];
+        for (const j of cellJobs) {
+          const ps = j.paras.items;
+          if (j.lines) {
+            j.want.forEach((l, k) => { if (k < ps.length) { if (WordSync.clean(ps[k].text) !== l.t) ps[k].insertText(l.t, 'Replace'); } else more.push([j, ps[ps.length - 1], l]); });
+            for (let k = ps.length - 1; k >= j.want.length && k > 0; k--) ps[k].delete();
+          }
+          j.want.forEach((l, k) => { if (k < ps.length) fmtJobs.push({ para: ps[k], want: { k: 'p', t: l.t, r: l.r }, have: undefined, colors: j.colors, sized: true }); });
+        }
+        let last = new Map();
+        for (const [j, after, l] of more) { const np = (last.get(j) || after).insertParagraph(l.t, 'After'); last.set(j, np); fmtJobs.push({ para: np, want: { k: 'p', t: l.t, r: l.r }, have: undefined, colors: j.colors, sized: true, fresh: true }); }
+      }
       const check = fresh.filter((f) => f.k !== 'li' && f.k !== 'ol');
       if (check.length) {
         for (const f of check) f.p.load('isListItem');
@@ -327,7 +408,7 @@
       if (fmtJobs.length) {
         for (const j of fmtJobs) {
           const u = uniformOf(j.want);
-          if (u !== undefined) applyFont(j.para.font, u, j.fresh && !u ? '' : j.have, j.colors);
+          if (u !== undefined) applyFont(j.para.font, u, j.fresh && !u && !j.sized ? '' : j.have, j.colors, j.sized || anyOf(j.want, 'z') || anyOf(j.want, 'f'));
           else { j.ranges = j.para.getTextRanges([' '], true); j.ranges.load('items/text'); }
         }
         await ctx.sync();
@@ -341,7 +422,7 @@
           for (const rg of j.ranges.items) {
             const rt = WordSync.clean(rg.text).trim(); if (!rt) continue;
             const i = t.indexOf(rt, pos); if (i < 0) continue; pos = i + rt.length;
-            applyFont(rg.font, list[wordAt(i)] || '', undefined, j.colors || anyOf(j.want, 'c'));
+            applyFont(rg.font, list[wordAt(i)] || '', undefined, j.colors || anyOf(j.want, 'c'), j.sized || anyOf(j.want, 'z') || anyOf(j.want, 'f'));
             more = true;
           }
         }
@@ -363,6 +444,7 @@
     ws.onopen = async () => {
       retry = 0;
       try {
+        MAIN = await readFont();
         const first = await readWord();
         docUrl = (Office.context.document && Office.context.document.url) || '';
         docName = nameOf(docUrl);
@@ -374,7 +456,7 @@
           onSynced: (i) => { $('when').textContent = new Date().toLocaleTimeString(); if (i.conflicts) $('detail').textContent = 'A paragraph was changed in Word and in Cortex Scribe at the same moment. The version typed here was kept.'; },
           onError: (e) => { console.error(e); $('detail').textContent = 'Something went wrong while updating: ' + (e && e.message || e) + '. The link keeps trying.'; },
         });
-        ws.send(JSON.stringify({ type: 'hello', role: 'word', name: docName, url: docUrl, doc: first, font: await readFont() }));
+        ws.send(JSON.stringify({ type: 'hello', role: 'word', name: docName, url: docUrl, doc: first, font: MAIN }));
         setParas(first.length);
       } catch (e) { show('Couldn’t read this document', 'off', String(e && e.message || e)); }
     };

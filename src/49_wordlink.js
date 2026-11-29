@@ -90,7 +90,7 @@ function wlDetach() {
   if (WL.client) { WL.client.stop(); WL.client = null; if (WL.conn) WL.conn.send({ type: 'link', key: null }); }
   WL.pageId = null; WL.key = null;
 }
-function wordLinkChanged() { if (WL.client) WL.client.changed(300); }
+function wordLinkChanged() { WL.lastType = now(); if (WL.client) WL.client.changed(300); }
 setInterval(() => { if (WL.client) WL.client.changed(0); }, 1500);   // also catches changes that come without an input event (undo, pasting a block…)
 
 /* ---- Word's font on the linked page: the text there uses the font and size most of the document uses, so lines and
@@ -98,41 +98,55 @@ setInterval(() => { if (WL.client) WL.client.changed(0); }, 1500);   // also cat
 function wlTakeFont() {
   if (!cur || !doc || !doc.word) return;
   const w = wlWordOpen(doc.word.key), f = w && w.font;
-  if (f && f.name && f.size > 0 && !(doc.word.font && doc.word.font.name === f.name && doc.word.font.size === f.size)) { doc.word.font = { name: String(f.name).slice(0, 60), size: +f.size }; saveDoc('main'); }
+  const m = WordSync.mainOf(f);
+  if (m && m.name && m.size && JSON.stringify(m) !== JSON.stringify(doc.word.font || null)) { doc.word.font = m; saveDoc('main'); }
   wlApplyFont();
+}
+function wlFlowFont(fl) {
+  const f = doc && doc.word && doc.word.font;
+  if (f && /^[\w\s.-]{1,60}$/.test(f.name) && f.size > 4 && f.size < 72) { fl.style.fontFamily = wlFamily(f.name); fl.style.fontSize = (f.size * 96 / 72).toFixed(2) + 'px'; fl.style.color = /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color : ''; fl.classList.add('wfont'); }
+  else if (fl.classList.contains('wfont')) { fl.style.fontFamily = ''; fl.style.fontSize = ''; fl.style.color = ''; fl.classList.remove('wfont'); }
 }
 function wlApplyFont() {
   if (!view || !doc) return;
   const f = doc.word && doc.word.font;
-  for (const s of view.surfaces) {
-    const fl = s && s.L.flow; if (!fl) continue;
-    if (f && /^[\w\s.-]{1,60}$/.test(f.name) && f.size > 4 && f.size < 72) { fl.style.fontFamily = '"' + f.name + '", Calibri, Carlito, Arial, sans-serif'; fl.style.fontSize = (f.size * 96 / 72).toFixed(2) + 'px'; fl.classList.add('wfont'); }
-    else if (fl.classList.contains('wfont')) { fl.style.fontFamily = ''; fl.style.fontSize = ''; fl.classList.remove('wfont'); }
-  }
+  for (const s of view.surfaces) { const fl = s && s.L.flow; if (fl) wlFlowFont(fl); }
   if (view.kind === 'a4' && f) for (let i = 0; i < doc.flows.length; i++) if (view.flowEl(i)) view.reflow(i, 'deleteContentBackward');
 }
+
+function wlFamily(n) { return '"' + n + '", ' + (/^(calibri|carlito)$/i.test(n) ? 'Carlito, Calibri' : 'Calibri, Carlito') + ', Arial, sans-serif'; }
+const wlMain = () => (doc && doc.word && WordSync.mainOf(doc.word.font)) || null;
 
 /* ---- the page as paragraphs ---- */
 /* the text of a paragraph as pieces { n, t, br?, pgf? } in order (a page number field in a header or footer is
    {PAGE} or {NUMPAGES}); lists inside a list item and pictures don't count */
 function wlPieces(el) {
-  const out = [];
+  const out = [], cell = el.tagName === 'TD';     // in a table cell a line break is a new line (\n), like Word's paragraphs in a cell
   const walk = (n) => {
     for (const c of n.childNodes) {
       if (c.nodeType === 3) out.push({ n: c, t: c.data });
       else if (c.nodeType === 1) {
-        if (c.tagName === 'BR') out.push({ n: c, t: ' ', br: true });
+        if (c.tagName === 'BR') {
+          if (cell && c.parentNode !== el && /^(P|DIV)$/.test(c.parentNode.tagName) && !c.nextSibling) continue;   // only keeps an empty line in the cell open
+          out.push({ n: c, t: cell ? '\n' : ' ', br: true });
+        }
         else if (c.tagName === 'UL' || c.tagName === 'OL' || c.tagName === 'IMG') continue;
         else if (c.classList.contains('pgf')) out.push({ n: c, t: c.dataset.f === 'pages' ? '{NUMPAGES}' : '{PAGE}', pgf: true });
-        else walk(c);
+        else if (cell && (c.tagName === 'DIV' || c.tagName === 'P')) {     // Enter in a cell can make a block: its own line
+          if (out.length && !out[out.length - 1].br) out.push({ n: c, t: '\n', br: true, block: true });
+          walk(c);
+          if (c.nextSibling) out.push({ n: c, t: '\n', br: true, block: true });
+        } else walk(c);
       }
     }
   };
   walk(el);
-  while (out.length && out[out.length - 1].br) out.pop();   // a line break at the end only keeps an empty line open: not a space
+  if (cell) { if (out.length && out[out.length - 1].br) out.pop(); }   // the last line break only keeps the line open
+  else while (out.length && out[out.length - 1].br) out.pop();   // a line break at the end only keeps an empty line open: not a space
   return out;
 }
-function wlText(el) { return WordSync.clean(wlPieces(el).map((p) => p.t).join('')); }
+const wlClean = (el, t) => (el.tagName === 'TD' ? WordSync.cleanCell(t) : WordSync.clean(t));
+function wlText(el) { return wlClean(el, wlPieces(el).map((p) => p.t).join('')); }
 
 /* ---- formatting that goes to Word and comes back: bold, italic, underline, struck through, text colour and
    highlight (WordSync fmt, word by word), the alignment, the colours of table cells ---- */
@@ -152,11 +166,12 @@ function wlHex(v) {       // any CSS colour → '#rrggbb' (null for none or see-
 /* the usual text colour (black in Word, the page's ink here) is no colour at all */
 function wlInkish(c) {
   if (['#000000', '#1e2740', '#e7eaf0', '#141416', '#ededf0'].includes(c)) return true;
+  const m = wlMain(); if (m && m.color === c) return true;
   const pc = doc && doc.pcol && wlHex(doc.pcol.text);
   return !!pc && pc === c;
 }
 function wlFmtAt(node, stop) {
-  let b = null, i = null, u = null, s = null, c = null, hl = null;
+  let b = null, i = null, u = null, s = null, c = null, hl = null, z = null, fn = null;
   for (let e = node.nodeType === 1 ? node : node.parentNode; e && e !== stop && e.nodeType === 1; e = e.parentNode) {
     const t = e.tagName, st = e.style;
     if (b == null) { if (t === 'B' || t === 'STRONG') b = true; else if (st && st.fontWeight) b = /^(bold|bolder|[6-9]00)$/.test(st.fontWeight); }
@@ -166,16 +181,20 @@ function wlFmtAt(node, stop) {
     if (s == null && (t === 'S' || t === 'STRIKE' || t === 'DEL' || /line-through/.test(td))) s = true;
     if (c == null && st && st.color) c = wlHex(st.color) || '';
     if (hl == null) { if (st && st.backgroundColor) hl = wlHex(st.backgroundColor) || ''; else if (t === 'MARK') hl = '#ffff00'; }
+    if (z == null && st && st.fontSize) { const m = /^([\d.]+)(pt|px)$/.exec(st.fontSize); z = m ? (m[2] === 'pt' ? +m[1] : +m[1] * 0.75) : ''; }
+    if (fn == null && st && st.fontFamily) fn = st.fontFamily.split(',')[0].replace(/["']/g, '').trim();
   }
   const out = [];
   if (b) out.push('b'); if (i) out.push('i'); if (u) out.push('u'); if (s) out.push('s');
   if (c && !wlInkish(c)) out.push('c=' + c);
   if (hl) out.push('h=' + hl);
-  return WordSync.fmt(out.join(';'));
+  if (z) out.push('z=' + z);
+  if (fn) out.push('f=' + fn);
+  return WordSync.relMain(out.join(';'), wlMain());
 }
 /* the text of a paragraph and its formatting as runs over its words */
 function wlRuns(el) {
-  const ps = wlPieces(el), raw = ps.map((p) => p.t).join(''), t = WordSync.clean(raw);
+  const ps = wlPieces(el), raw = ps.map((p) => p.t).join(''), t = wlClean(el, raw);
   if (t.length !== raw.length) return { t, r: undefined };   // can't line the letters up: no formatting
   const fAt = [];
   for (const p of ps) { const f = p.br ? '' : wlFmtAt(p.n, el); for (let k = 0; k < p.t.length; k++) fAt.push(f); }
@@ -194,32 +213,46 @@ function wlFmtEl(f) {      // the elements for one fmt: <span style="colour, hig
   let outer = null, inner = null;
   const add = (e) => { if (!outer) outer = e; else inner.append(e); inner = e; };
   const c = WordSync.fmtGet(f, 'c'), hl = WordSync.fmtGet(f, 'h');
-  if (c || hl) { const sp = document.createElement('span'); if (c) sp.style.color = c; if (hl) sp.style.backgroundColor = hl; add(sp); }
+  const z = WordSync.fmtGet(f, 'z'), fn = WordSync.fmtGet(f, 'f');
+  if (c || hl || z || fn) { const sp = document.createElement('span'); if (c) sp.style.color = c; if (hl) sp.style.backgroundColor = hl; if (z) sp.style.fontSize = z + 'pt'; if (fn) sp.style.fontFamily = wlFamily(fn); add(sp); }
   for (const [k, tag] of [['b', 'b'], ['i', 'i'], ['u', 'u'], ['s', 's']]) if (WordSync.fmtGet(f, k)) add(document.createElement(tag));
   return { outer, inner };
 }
-/* give a paragraph the formatting r (runs over its words): the old bold, colours… come off, the new go on; links,
-   tags, font sizes and everything else in the paragraph stay */
-function wlSetRuns(el, r) {
-  const want = JSON.stringify(WordSync.norm([{ k: 'p', t: wlText(el), r }])[0].r || null);
+/* give a paragraph (or a table cell) the formatting r (runs over its words): the old bold, colours, sizes, fonts… come
+   off, the new go on; links, tags and everything else in the paragraph stay */
+function wlSetRuns(el, r) { wlSetRuns0(el, r); wlLineSizes(el); }
+/* a line whose words all have the same size takes that size itself (like Word's paragraph mark), so its line is as high
+   as in Word and not as high as the page's main font */
+function wlLineSizes(el) {
+  const lines = el.tagName === 'TD' ? [...el.children].filter((c) => c.tagName === 'P') : [el];
+  for (const ln of lines) {
+    const { t, r } = wlRuns(ln), ws = WordSync.words(t), list = WordSync.perWord(r, ws.length).filter((f, i) => /\S/.test(ws[i]));
+    const zs = new Set(list.map((f) => WordSync.fmtGet(f, 'z') || 0)), z = zs.size === 1 ? [...zs][0] : 0;
+    const v = z ? z + 'pt' : '';
+    if ((ln.style.fontSize || '') !== v) { ln.style.fontSize = v; if (!ln.getAttribute('style')) ln.removeAttribute('style'); }
+  }
+}
+function wlSetRuns0(el, r) {
+  const want = JSON.stringify((el.tagName === 'TD' ? WordSync.norm([{ k: 'table', rows: [[wlText(el)]], cr: [[r || 0]] }])[0].cr : WordSync.norm([{ k: 'p', t: wlText(el), r }])[0].r) || null);
+  const wantR = el.tagName === 'TD' ? (JSON.parse(want) || [[0]])[0][0] || null : JSON.parse(want);
   const cur0 = wlRuns(el);
-  if (JSON.stringify(cur0.r || null) === want) return;
+  if (JSON.stringify(cur0.r || null) === JSON.stringify(wantR)) return;
   const raw = wlPieces(el).map((p) => p.t).join('');
-  if (WordSync.clean(raw).length !== raw.length) return;
+  if (wlClean(el, raw).length !== raw.length) return;
   const strip = (n) => {
     for (const c of [...n.childNodes]) {
       if (c.nodeType !== 1 || c.tagName === 'UL' || c.tagName === 'OL' || c.classList.contains('pgf')) continue;
       strip(c);
       if (/^(B|STRONG|I|EM|U|INS|S|STRIKE|DEL|MARK|FONT)$/.test(c.tagName)) { unwrap(c); continue; }
       if (c.tagName === 'SPAN') {
-        for (const pr of ['color', 'background-color', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line']) c.style.removeProperty(pr);
+        for (const pr of ['color', 'background-color', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'font-size', 'font-family']) c.style.removeProperty(pr);
         if (!c.getAttribute('style')) c.removeAttribute('style');
         if (!c.attributes.length) unwrap(c);
       }
     }
   };
   strip(el); el.normalize();
-  const t = cur0.t, ws = WordSync.words(t), list = WordSync.perWord(JSON.parse(want) || [], ws.length);
+  const t = cur0.t, ws = WordSync.words(t), list = WordSync.perWord(wantR || [], ws.length);
   const spans = []; let pos = 0;
   for (let k = 0; k < ws.length;) {
     const f = list[k]; let j = k, start = null, end = null, p2 = pos;
@@ -239,6 +272,72 @@ function wlSetRuns(el, r) {
     }
   }
   el.normalize();
+}
+/* a paragraph's spacing from Word (g, points): kept as data-wg (sent back unchanged) and shown with margins */
+function wlSpacing(el) { const v = el.getAttribute && el.getAttribute('data-wg'); return v ? v.split(',').map(Number) : undefined; }
+function wlSetSpacing(el, g) {
+  const v = g ? g.join(',') : '';
+  if ((el.getAttribute('data-wg') || '') === v) return;
+  for (const pr of ['margin-top', 'margin-bottom', 'margin-left', 'text-indent', 'line-height']) el.style.removeProperty(pr);
+  if (!g) el.removeAttribute('data-wg');
+  else {
+    el.setAttribute('data-wg', v);
+    const li = el.tagName === 'LI';
+    el.style.marginTop = g[0] + 'pt'; el.style.marginBottom = g[1] + 'pt';
+    if (!li && g[2]) el.style.marginLeft = g[2] + 'pt';
+    if (!li && g[3]) el.style.textIndent = g[3] + 'pt';
+    if (g[4]) el.style.lineHeight = String(Math.round(1.2 * g[4] * 100) / 100);
+  }
+  if (!el.getAttribute('style')) el.removeAttribute('style');
+}
+/* a table's look from Word (ts: column widths, cell padding, borders): kept as data-wts and drawn on the cells */
+function wlLook(tb) { try { return tb.dataset.wts ? JSON.parse(tb.dataset.wts) : undefined; } catch { return undefined; } }
+function wlSetLook(tb, ts) {
+  const v = ts ? JSON.stringify(ts) : '';
+  if ((tb.dataset.wts || '') === v) { wlCellLines(tb); return; }
+  if (ts) tb.dataset.wts = v; else delete tb.dataset.wts;
+  const w = ts && ts.w, sum = w ? w.reduce((a, x) => a + x, 0) : 0;
+  tb.style.width = w ? sum + 'pt' : '';
+  [...tb.rows].forEach((tr, ri) => [...tr.cells].forEach((td, ci) => {
+    td.style.width = w && ri === 0 && w[ci] ? w[ci] + 'pt' : '';
+    td.style.height = ts && ts.rh && ts.rh[ri] ? ts.rh[ri] + 'pt' : '';      // a cell's height is the row's least height
+    td.style.padding = ts && ts.pad ? ts.pad.map((x) => x + 'pt').join(' ') : '';
+    const b = ts && ts.bd && ts.bd[ri] && ts.bd[ri][ci];
+    ['Top', 'Right', 'Bottom', 'Left'].forEach((sd, k) => {
+      const x = b ? b.split('|')[k] : null;
+      td.style['border' + sd] = x == null ? '' : x ? x.split(' ')[0] + 'pt solid ' + x.split(' ')[1] : 'none';
+    });
+    if (!td.getAttribute('style')) td.removeAttribute('style');
+  }));
+  if (!tb.getAttribute('style')) tb.removeAttribute('style');
+  wlCellLines(tb);
+}
+/* the spacing of the lines in each cell (ts.cg), on the cell's paragraphs */
+function wlCellLines(tb) {
+  const ts = wlLook(tb), cg = ts && ts.cg;
+  [...tb.rows].forEach((tr, ri) => [...tr.cells].forEach((td, ci) => {
+    const g = cg && cg[ri] && cg[ri][ci] ? cg[ri][ci].split(',').map(Number) : null;
+    for (const p of td.children) {
+      if (p.tagName !== 'P') continue;
+      p.style.marginTop = g ? g[0] + 'pt' : ''; p.style.marginBottom = g ? g[1] + 'pt' : ''; p.style.lineHeight = g && g[2] ? String(Math.round(1.2 * g[2] * 100) / 100) : '';
+      if (!p.getAttribute('style')) p.removeAttribute('style');
+    }
+  }));
+}
+/* a cell's text (lines) and formatting: only what differs changes, so the cursor in the cell you type in stays */
+function wlSetCell(td, text, r) {
+  // each line is a paragraph in the cell (like Word); a cell of one line keeps its text nodes where they are
+  const old = wlText(td), blocks = [...td.children].filter((c) => c.tagName === 'P' || c.tagName === 'DIV');
+  const one = blocks.length === 1 && [...td.childNodes].every((n) => n === blocks[0] || (n.nodeType === 3 && !n.data.trim()));
+  if (old !== text || !one && !/\n/.test(text) || (blocks.length && blocks.length !== text.split('\n').length)) {
+    if (!/\n/.test(text) && !/\n/.test(old) && one) wlSetText(blocks[0], text);
+    else {
+      td.textContent = '';
+      for (const l of text.split('\n')) { const p = document.createElement('p'); if (l) p.textContent = l; else p.append(document.createElement('br')); td.append(p); }
+    }
+  }
+  wlSetRuns(td, r);
+  const tb = td.closest('table'); if (tb) wlCellLines(tb);
 }
 const wlCellColor = (td) => (td.style && wlHex(td.style.backgroundColor)) || '';
 function wlSetCellColor(td, c) { if (wlCellColor(td) === (c || '')) return; td.style.backgroundColor = c || ''; if (!td.getAttribute('style')) td.removeAttribute('style'); }
@@ -315,7 +414,7 @@ function wlBlocks() {
     for (const li of list.children) {
       if (li.tagName !== 'LI') continue;
       const { t, r } = wlRuns(li);
-      out.push({ el: li, p: { k: list.tagName === 'OL' ? 'ol' : 'li', t, a: wlAlign(li), r } });
+      out.push({ el: li, p: { k: list.tagName === 'OL' ? 'ol' : 'li', t, a: wlAlign(li), r, g: wlSpacing(li) } });
       for (const sub of li.children) if (sub.tagName === 'UL' || sub.tagName === 'OL') walkList(sub);
     }
   };
@@ -324,11 +423,13 @@ function wlBlocks() {
     for (const el of f.children) {
       const t = el.tagName;
       if (t === 'P' && el.classList.contains('wlock')) out.push({ el, p: { k: 'p', t: el.dataset.wt || '', lock: el.dataset.wlock } });
-      else if (t === 'TABLE' && el.classList.contains('wtable')) out.push({ el, p: { k: 'table', t: '', rows: [...el.rows].map((tr) => [...tr.cells].map((td) => wlText(td))), sh: [...el.rows].map((tr) => [...tr.cells].map(wlCellColor)) } });
-      else if (t === 'P' || t === 'BLOCKQUOTE' || t === 'PRE' || /^H[1-4]$/.test(t)) {
+      else if (t === 'TABLE' && el.classList.contains('wtable')) {
+        const cells = [...el.rows].map((tr) => [...tr.cells].map((td) => wlRuns(td)));
+        out.push({ el, p: { k: 'table', t: '', rows: cells.map((r) => r.map((c) => c.t)), cr: cells.map((r) => r.map((c) => c.r || 0)), sh: [...el.rows].map((tr) => [...tr.cells].map(wlCellColor)), ts: wlLook(el) } });
+      } else if (t === 'P' || t === 'BLOCKQUOTE' || t === 'PRE' || /^H[1-4]$/.test(t)) {
         const { t: tx, r } = wlRuns(el);
         if (!tx.trim() && el.querySelector('img')) continue;
-        out.push({ el, p: { k: t === 'H1' ? 'h1' : t === 'H2' ? 'h2' : (t === 'H3' || t === 'H4') ? 'h3' : 'p', t: tx, a: wlAlign(el), r } });
+        out.push({ el, p: { k: t === 'H1' ? 'h1' : t === 'H2' ? 'h2' : (t === 'H3' || t === 'H4') ? 'h3' : 'p', t: tx, a: wlAlign(el), r, g: wlSpacing(el) } });
       } else if (t === 'UL' || t === 'OL') walkList(el);
     }
   }
@@ -375,6 +476,13 @@ function wlApply(target) {
   const flows = view.surfaces.map((s) => s && s.L.flow).filter(Boolean);
   const touched = new Set();
   const flowOf = (el) => { const f = el && el.closest('.flow'); if (f) touched.add(+f.dataset.flow || 0); return f; };
+  // keep the text cursor where it is: Word echoes a change back right after you type, and rewriting the box you are in
+  // would send the cursor to the start (text then comes out reversed / pushed left). The box you are typing in keeps its
+  // own text until you pause (busy); the cursor is restored for every other change.
+  const act = document.activeElement, actEd = act && work.contains(act) && act.isContentEditable ? act : null;
+  const caret = actEd ? caretOffset(actEd) : null;
+  const busy = now() - (WL.lastType || 0) < 1300;
+  const typingIn = (el) => busy && actEd && (el === actEd || el.contains(actEd));
   for (const hk of WordSync.hunks(cur0, target)) {
     const A = blocks.slice(hk.a0, hk.a1), T = target.slice(hk.b0, hk.b1);
     const cls = (p) => (p.lock ? 'lock' : p.k === 'table' ? 'table' : 'text');
@@ -386,9 +494,10 @@ function wlApply(target) {
         used.add(b); flowOf(b.el);
         if (p.k === 'table' && WordSync.shape(b.p) === WordSync.shape(p)) {
           const cells = [...b.el.rows].map((tr) => [...tr.cells]);
-          p.rows.forEach((r, ri) => r.forEach((c, ci) => { if (b.p.rows[ri][ci] !== c) wlSetText(cells[ri][ci], c); wlSetCellColor(cells[ri][ci], (p.sh && p.sh[ri] && p.sh[ri][ci]) || ''); }));
+          p.rows.forEach((r, ri) => r.forEach((c, ci) => { if (!typingIn(cells[ri][ci])) wlSetCell(cells[ri][ci], c, p.cr && p.cr[ri] && p.cr[ri][ci]); wlSetCellColor(cells[ri][ci], (p.sh && p.sh[ri] && p.sh[ri][ci]) || ''); }));
+          wlSetLook(b.el, p.ts);
           prev = b.el;
-        } else if (b.p.k === p.k && p.k !== 'table') { wlSetText(b.el, p.t); if (!p.lock) { wlSetRuns(b.el, p.r); wlSetAlign(b.el, p.a); } prev = b.el; }
+        } else if (b.p.k === p.k && p.k !== 'table') { if (!typingIn(b.el)) { wlSetText(b.el, p.t); if (!p.lock) { wlSetRuns(b.el, p.r); wlSetAlign(b.el, p.a); wlSetSpacing(b.el, p.g); } } prev = b.el; }
         else { const el = wlInsertAfter(b.el, p, flows); wlRemove(b.el); prev = el; }
       } else prev = wlInsertAfter(prev, p, flows);
       flowOf(prev);
@@ -400,6 +509,7 @@ function wlApply(target) {
   for (const i of idx) view.syncFlow(i);
   if (view.kind === 'a4') { for (const i of idx) if (view.flowEl(i)) view.reflow(i, 'deleteContentBackward'); }
   else if (view.kind === 'endless') view.layoutEndless();
+  if (actEd && caret != null && actEd.isConnected && document.activeElement !== actEd) { try { actEd.focus({ preventScroll: true }); setCaretOffset(actEd, caret); } catch {} }
   doc.mu = now(); saveDoc('main'); scheduleOutline(); updateGhostCaret();
 }
 function wlMakeEl(p) {
@@ -407,10 +517,12 @@ function wlMakeEl(p) {
     const tb = h('tbody');
     p.rows.forEach((r, ri) => {
       const tr = h('tr');
-      r.forEach((c, ci) => { const td = h('td', { contenteditable: 'true' }); if (c) td.textContent = c; else td.append(document.createElement('br')); const col = p.sh && p.sh[ri] && p.sh[ri][ci]; if (col) td.style.backgroundColor = col; tr.append(td); });
+      r.forEach((c, ci) => { const td = h('td', { contenteditable: 'true' }); td.append(document.createElement('br')); wlSetCell(td, c, p.cr && p.cr[ri] && p.cr[ri][ci]); const col = p.sh && p.sh[ri] && p.sh[ri][ci]; if (col) td.style.backgroundColor = col; tr.append(td); });
       tb.append(tr);
     });
-    return h('table', { class: 'wtable', contenteditable: 'false' }, tb);
+    const tbl = h('table', { class: 'wtable', contenteditable: 'false' }, tb);
+    wlSetLook(tbl, p.ts);
+    return tbl;
   }
   if (p.lock) {
     const el = h('p', { class: 'wlock', 'data-wlock': p.lock, 'data-wt': p.t, contenteditable: 'false' });
@@ -421,6 +533,7 @@ function wlMakeEl(p) {
   if (p.t) el.textContent = p.t; else el.append(document.createElement('br'));
   if (p.r) wlSetRuns(el, p.r);
   if (p.a) wlSetAlign(el, p.a);
+  if (p.g) wlSetSpacing(el, p.g);
   return el;
 }
 function wlSplitListAfter(li) {   // the list items after li go into a new list right after li's list

@@ -176,6 +176,13 @@ button.sx-more:hover{color:var(--ink);background:var(--line-soft)}
 .flow table.wtable{border-collapse:collapse;width:100%;margin:8px 0;table-layout:auto}
 .flow table.wtable td{border:1px solid var(--muted);padding:4px 8px;vertical-align:top;min-width:36px;outline:none;overflow-wrap:anywhere;word-break:break-word}
 .flow table.wtable td:focus{box-shadow:inset 0 0 0 2px var(--accent)}
+/* a page linked with Word looks like Word's page: the spacing, sizes and colours come from Word (data-wg, runs), so the
+   app's own paragraph and heading styles step back; tables with Word's look (data-wts) get its widths, padding, borders */
+.flow.wfont{line-height:1.2}
+.flow.wfont :is(p,h1,h2,h3,h4){margin:0;font:inherit;letter-spacing:normal;color:inherit}
+.flow.wfont :is(ul,ol){margin:0}
+.flow table.wtable[data-wts]{table-layout:fixed;max-width:100%;margin:0;font-size:1em}
+.flow table.wtable[data-wts] td{min-width:0;padding:0 5.4pt;border:.5pt solid #000;line-height:1.2}
 .wl-said{white-space:pre-wrap;font:12px ui-monospace,Consolas,monospace;background:var(--line-soft);border-radius:8px;padding:8px;margin:0;max-height:120px;overflow:auto}
 .flow p.wlock{border:1.5px dashed var(--muted);border-radius:8px;padding:6px 10px;margin:6px 0;color:var(--muted);font-size:.88em;background:color-mix(in srgb,var(--line-soft) 60%,transparent);user-select:none;cursor:default;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 

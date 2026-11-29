@@ -18,8 +18,22 @@ const STYLE_OK = {
 const BLOCK_STYLE_OK = {
   'text-align': (v) => /^(left|right|center|justify|start|end)$/.test(v),
   'line-height': (v) => /^(\d(\.\d+)?|\d{1,3}(px|%))$/.test(v),
-  'margin-left': (v) => /^\d{1,3}px$/.test(v) && parseInt(v, 10) <= 400,
+  'margin-left': (v) => (/^\d{1,3}px$/.test(v) && parseInt(v, 10) <= 400) || /^-?\d{1,3}(\.\d+)?pt$/.test(v),
+  // spacing from Word on a linked page (49_wordlink.js, data-wg)
+  'margin-top': (v) => /^\d{1,3}(\.\d+)?pt$/.test(v),
+  'margin-bottom': (v) => /^\d{1,3}(\.\d+)?pt$/.test(v),
+  'text-indent': (v) => /^-?\d{1,3}(\.\d+)?pt$/.test(v),
+  'font-size': (v) => /^\d{1,3}(\.\d+)?pt$/.test(v),
 };
+/* the look of a Word table's cells (49_wordlink.js, drawn from the table's data-wts) */
+const WSIDE = (v) => v === 'none' || /^\d{1,2}(\.\d+)?pt solid (#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(v);
+const WCELL_STYLE_OK = {
+  width: (v) => /^\d{1,4}(\.\d+)?pt$/.test(v),
+  height: (v) => /^\d{1,4}(\.\d+)?pt$/.test(v),
+  padding: (v) => /^(\d{1,2}(\.\d+)?pt|0px)( (\d{1,2}(\.\d+)?pt|0px)){0,3}$/.test(v),
+  'border-top': WSIDE, 'border-right': WSIDE, 'border-bottom': WSIDE, 'border-left': WSIDE,
+};
+const WG_RE = /^-?\d{1,3}(\.\d+)?(,-?\d{1,3}(\.\d+)?){4}$/;
 function filterStyle(el, table) {
   const out = [];
   for (const [p, ok] of Object.entries(table)) {
@@ -86,19 +100,24 @@ function cleanTree(node) {
       if (el.classList.contains('check')) keep.class = 'check';
     }
     if (BLOCKS.has(t) && /^[a-z0-9_-]{1,40}@\d{1,9}$/i.test(el.getAttribute('data-at') || '')) keep['data-at'] = el.getAttribute('data-at');
+    if ((t === 'P' || t === 'LI' || /^H[1-4]$/.test(t)) && WG_RE.test(el.getAttribute('data-wg') || '')) keep['data-wg'] = el.getAttribute('data-wg');
     if (t === 'LI') {
       if (el.getAttribute('data-checked') === 'true') keep['data-checked'] = 'true';
       const st = filterStyle(el, BLOCK_STYLE_OK); if (st) keep.style = st;
     } else if (t === 'TD' || t === 'TH') {
       if (el.closest('table.wtable')) keep.contenteditable = 'true';   // a cell of a Word table (49_wordlink.js)
       for (const a of ['colspan', 'rowspan']) { const v = parseInt(el.getAttribute(a), 10); if (v > 1 && v < 50) keep[a] = String(v); }
-      const st = filterStyle(el, { 'text-align': BLOCK_STYLE_OK['text-align'], 'background-color': STYLE_OK['background-color'] }); if (st) keep.style = st;
+      const st = filterStyle(el, Object.assign({ 'text-align': BLOCK_STYLE_OK['text-align'], 'background-color': STYLE_OK['background-color'] }, el.closest('table.wtable[data-wts]') ? WCELL_STYLE_OK : {})); if (st) keep.style = st;
     } else if (t === 'P' || t === 'H1' || t === 'H2' || t === 'H3' || t === 'H4' || t === 'BLOCKQUOTE' || t === 'PRE') {
       const st = filterStyle(el, BLOCK_STYLE_OK); if (st) keep.style = st;
     } else if (t === 'B' || t === 'I' || t === 'U' || t === 'S' || t === 'MARK' || t === 'SUB' || t === 'SUP') {
       const st = filterStyle(el, { color: STYLE_OK.color, 'background-color': STYLE_OK['background-color'] }); if (st) keep.style = st;
     }
-    if (t === 'TABLE' && el.classList.contains('wtable')) { keep.class = 'wtable'; keep.contenteditable = 'false'; }
+    if (t === 'TABLE' && el.classList.contains('wtable')) {
+      keep.class = 'wtable'; keep.contenteditable = 'false';
+      const ts = el.getAttribute('data-wts') || '';
+      if (ts && ts.length < 60000) { try { const o = JSON.parse(ts); if (o && typeof o === 'object' && !Array.isArray(o)) { keep['data-wts'] = JSON.stringify(o); const w = filterStyle(el, { width: WCELL_STYLE_OK.width }); if (w) keep.style = w; } } catch {} }
+    }
     if (t === 'P' && /^(picture|table|other)$/.test(el.getAttribute('data-wlock') || '')) {   // a box for a Word picture or table (49_wordlink.js)
       keep.class = 'wlock'; keep['data-wlock'] = el.getAttribute('data-wlock'); keep['data-wt'] = (el.getAttribute('data-wt') || '').slice(0, 20000); keep.contenteditable = 'false';
     }

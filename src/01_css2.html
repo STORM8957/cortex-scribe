@@ -358,6 +358,29 @@ textarea.field{min-height:120px;resize:vertical;font:14px/1.45 var(--ff)}
 .w3-btn svg{width:15px;height:15px}
 .w3-btn.del{color:var(--danger)}
 .w3-body{flex:1;min-height:0;position:relative}
+/* Blender windows (54_blender.js): the bar with Blender's tools floats over the top left of the scene */
+.bl-bar{position:absolute;left:8px;top:8px;z-index:3;display:flex;flex-direction:column;gap:4px;max-width:calc(100% - 16px);pointer-events:none}
+.bl-row{display:flex;align-items:center;gap:3px;flex-wrap:wrap;pointer-events:auto;align-self:flex-start;background:color-mix(in srgb,var(--paper) 88%,transparent);border:1px solid var(--line);border-radius:9px;padding:3px 6px;box-shadow:0 1px 4px rgba(0,0,0,.18);font-size:12px}
+.bl-row[hidden]{display:none}
+.bl-st{color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px}
+.bl-bar.on .bl-st{color:var(--ink)}
+.bl-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none;display:inline-block}
+.bl-bar.on .bl-dot,.bl-dot.on{background:#2f9e44}
+.bl-conn{height:22px;padding:0 9px;font-size:12px}
+.bl-seg{display:inline-flex;gap:1px;background:var(--line-soft);border-radius:7px;padding:1px;margin-right:4px}
+.bl-b{display:inline-flex;align-items:center;justify-content:center;width:26px;height:24px;border:0;border-radius:6px;background:none;color:var(--ink);cursor:pointer;padding:0}
+.bl-b svg{width:15px;height:15px}
+.bl-b:hover{background:var(--line-soft)}
+.bl-b[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink,#fff)}
+.bl-frame{width:140px;accent-color:var(--accent)}
+.bl-fr{font-variant-numeric:tabular-nums;color:var(--muted);min-width:56px}
+.obj-m3d.bl-tool-move .v3-canvas{cursor:move}
+.obj-m3d.bl-tool-turn .v3-canvas,.obj-m3d.bl-tool-size .v3-canvas{cursor:crosshair}
+.bl-rstatus{display:inline-flex;align-items:center;gap:6px}
+.bl-codein{width:88px;height:28px;border:1px solid var(--line);border-radius:7px;padding:0 8px;background:var(--paper);color:var(--ink);font:600 14px ui-monospace,monospace;letter-spacing:.08em}
+.bl-err{color:var(--danger)}
+pre.bl-code{max-height:46vh;overflow:auto;background:var(--line-soft);border-radius:8px;padding:10px 12px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap}
+.w3-cmd.busy{opacity:.6;pointer-events:none}
 .v3-canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
 .v3-canvas:active{cursor:grabbing}
 .v3-host .v3-canvas,.w3-body .v3-canvas{position:absolute;inset:0}

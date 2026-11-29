@@ -106,7 +106,7 @@ function welcome(ws, kind) {
         const old = words.get(key);   // the same document in another Word window: the newer window takes over
         if (old && old.ws !== ws) { send(old.ws, { type: 'error', why: 'same-doc' }); old.ws.close(); }
         const doc = WordSync.norm(m.doc);
-        const font = m.font && typeof m.font.name === 'string' && m.font.size > 0 && m.font.size < 100 ? { name: m.font.name.slice(0, 60), size: +m.font.size } : null;
+        const font = m.font && typeof m.font.name === 'string' && m.font.size > 0 && m.font.size < 100 ? WordSync.mainOf(m.font) : null;   // { name, size, color }
         me = { ws, key, name: String(m.name || 'Document').slice(0, 200), url: String(m.url || '').slice(0, 500), font, role: 'word' };
         words.set(key, me);
         let st = docs.get(key);

@@ -148,6 +148,7 @@ class View {
     if (k === 'endless') s.append(makeTitleInput('endless'));
     const back = h('div', { class: 'layer back' });
     const flow = h('div', { class: 'flow rt', contenteditable: cur.ro ? 'false' : 'true', spellcheck: 'true', 'data-flow': i, 'aria-label': k === 'a4' ? 'Page ' + (i + 1) + ' text' : 'Page text' });
+    wlFlowFont(flow);      // a page linked with Word: every sheet uses Word's main font (49_wordlink.js)
     const connsL = h('div', { class: 'layer conns' }); const conns = sv('svg', { class: 'connsvg' }); connsL.append(conns);
     const front = h('div', { class: 'layer front' });
     const inkL = h('div', { class: 'layer ink' }); const ink = sv('svg', { class: 'inksvg' }); inkL.append(ink);

@@ -18,18 +18,58 @@
 const WordSync = (() => {
   const KINDS = ['p', 'h1', 'h2', 'h3', 'li', 'ol', 'table', 'setup', 'hd', 'ft'], LOCKS = ['picture', 'table', 'other'];
   const clean = (t) => String(t == null ? '' : t).replace(/\u00a0/g, ' ').replace(/[\r\n\u000b\f\u2028\u2029]+/g, ' ').replace(/[\u0000-\u0008\u000e-\u001f\u007f\u200b]/g, '');
+  // a table cell can have several lines (Word: several paragraphs in the cell): they are kept as \n
+  const cleanCell = (t) => String(t == null ? '' : t).replace(/\r\n?|[\u000b\f\u2028\u2029]/g, '\n').split('\n').map(clean).join('\n');
   /* formatting */
   const words = (t) => String(t || '').match(/^\s+|\S+\s*/g) || [];
-  const FMT_ORDER = ['b', 'i', 'u', 's', 'c', 'h'];
+  const FMT_ORDER = ['b', 'i', 'u', 's', 'c', 'h', 'z', 'f'];
+  const FONT_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,59}$/;
   function fmt(f) {      // a clean, sorted fmt string ('' = plain)
     const out = {};
     for (const x of String(f || '').split(';')) {
       const m = /^(b|i|u|s)$/.exec(x) || /^(c|h)=(#[0-9a-fA-F]{6})$/.exec(x);
-      if (m) out[m[1]] = m[2] ? m[1] + '=' + m[2].toLowerCase() : m[1];
+      if (m) { out[m[1]] = m[2] ? m[1] + '=' + m[2].toLowerCase() : m[1]; continue; }
+      const z = /^z=(\d{1,3}(?:\.\d+)?)$/.exec(x);      // font size in points (half points), when not the document's main size
+      if (z) { const v = Math.round(+z[1] * 2) / 2; if (v >= 1 && v <= 400) out.z = 'z=' + v; continue; }
+      const fn = /^f=(.+)$/.exec(x);                        // font name, when not the document's main font
+      if (fn && FONT_NAME.test(fn[1].trim())) out.f = 'f=' + fn[1].trim();
     }
     return FMT_ORDER.filter((k) => out[k]).map((k) => out[k]).join(';');
   }
-  const fmtGet = (f, k) => { for (const x of String(f || '').split(';')) if (x === k || x.startsWith(k + '=')) return x.length > 1 ? x.slice(2) : true; return null; };
+  const fmtGet = (f, k) => { for (const x of String(f || '').split(';')) if (x === k || x.startsWith(k + '=')) return x.length > 1 ? (k === 'z' ? +x.slice(2) : x.slice(2)) : true; return null; };
+  /* the document's main font { name, size, color } (what most of the text uses): fmt leaves those out, so plain text
+     has no runs; both sides take it from Word's panel (hello → the bridge → the app's doc.word.font) */
+  function mainOf(m) {
+    if (!m || typeof m !== 'object') return null;
+    const o = {};
+    if (FONT_NAME.test(String(m.name || '').trim())) o.name = String(m.name).trim();
+    if (+m.size >= 1 && +m.size <= 400) o.size = Math.round(+m.size * 2) / 2;
+    const c = String(m.color || '').toLowerCase(); if (/^#[0-9a-f]{6}$/.test(c)) o.color = c;
+    return Object.keys(o).length ? o : null;
+  }
+  function relMain(f, main) {      // fmt without what is the same as the main font
+    main = mainOf(main); f = fmt(f); if (!main || !f) return f;
+    return f.split(';').filter((x) => !((main.color && x === 'c=' + main.color) || (main.size && x === 'z=' + main.size) || (main.name && x === 'f=' + main.name))).join(';');
+  }
+  /* a cell's text (lines with \n) and runs → one { t, r } per line, and back */
+  function splitLines(t, r) {
+    const ws = words(t), list = perWord(r, ws.length), fAt = []; let pos = 0;
+    ws.forEach((w, i) => { for (let k = 0; k < w.length; k++) fAt.push(/\S/.test(w[k]) ? list[i] : ''); pos += w.length; });
+    const out = []; pos = 0;
+    for (const line of String(t).split('\n')) {
+      const lw = words(line), lf = []; let p2 = 0;
+      for (const w of lw) { const m = /\S/.exec(w); lf.push(m ? fAt[pos + p2 + m.index] || '' : ''); p2 += w.length; }
+      out.push({ t: line, r: runsOf(lf) }); pos += line.length + 1;
+    }
+    return out;
+  }
+  function joinLines(lines) {
+    const t = lines.map((l) => l.t).join('\n'), fAt = []; 
+    lines.forEach((l, li) => { const ws = words(l.t), list = perWord(l.r, ws.length); ws.forEach((w, i) => { for (let k = 0; k < w.length; k++) fAt.push(/\S/.test(w[k]) ? list[i] : ''); }); if (li < lines.length - 1) fAt.push(''); });
+    const list = []; let pos = 0;
+    for (const w of words(t)) { const m = /\S/.exec(w); list.push(m ? fAt[pos + m.index] : ''); pos += w.length; }
+    return { t, r: runsOf(list) };
+  }
   /* runs → one fmt per word, and back */
   function perWord(r, n) {
     const out = [];
@@ -49,6 +89,39 @@ const WordSync = (() => {
     return runsOf(perWord(r, w.length).map((f, i) => (/\S/.test(w[i]) ? f : '')));   // words that are only spaces have no formatting
   }
   const COLOR = /^#[0-9a-f]{6}$/;
+  const num = (v, lo, hi, step) => (typeof v === 'number' && isFinite(v) ? Math.round(Math.max(lo, Math.min(hi, v)) / step) * step : 0);
+  const r2 = (v) => Math.round(v * 100) / 100;
+  /* a paragraph's spacing in points: g = [before, after, left indent, first line indent, line spacing (a multiple of
+     single; 0 = single)]; missing = all 0. Lists keep their own indents. */
+  function normSpacing(g, k) {
+    if (!Array.isArray(g)) return undefined;
+    const o = [r2(num(g[0], 0, 500, 0.5)), r2(num(g[1], 0, 500, 0.5)), r2(num(g[2], -300, 600, 0.5)), r2(num(g[3], -300, 600, 0.5)), r2(num(g[4], 0, 6, 0.01))];
+    if (k === 'li' || k === 'ol') { o[2] = 0; o[3] = 0; }
+    if (o[4] && Math.abs(o[4] - 1) < 0.005) o[4] = 0;
+    return o.some(Boolean) ? o : undefined;
+  }
+  /* a table's look from Word (only Word changes it; Cortex Scribe draws it and sends it back unchanged):
+     ts = { w: [column widths, pt], pad: [top, right, bottom, left] cell padding (pt), bd: [[cell borders]], cg: [[cell
+     spacing]], rh: [row heights, pt; 0 = as high as the text] } with a cell's borders as 'top|right|bottom|left' and each side 'width colour' ('1.5 #e4032e') or '' (no
+     line), and the spacing of a cell's lines as 'before,after,line' (points, points, a multiple of single; '' = none) */
+  const SIDE = /^(\d{1,2}(?:\.\d+)?) (#[0-9a-f]{6})$/;
+  function normLook(ts, rows) {
+    if (!ts || typeof ts !== 'object') return undefined;
+    const o = {};
+    if (Array.isArray(ts.w) && ts.w.length && ts.w.length <= 40 && ts.w.every((v) => typeof v === 'number' && v > 0 && v < 3000)) o.w = ts.w.map((v) => r2(Math.round(v * 2) / 2));
+    if (Array.isArray(ts.rh) && ts.rh.length === rows.length && ts.rh.some((v) => v > 0)) o.rh = ts.rh.map((v) => (typeof v === 'number' && v > 0 && v < 2000 ? r2(Math.round(v * 2) / 2) : 0));   // rows with a set (minimum) height
+    if (Array.isArray(ts.pad) && ts.pad.length === 4 && ts.pad.every((v) => typeof v === 'number' && v >= 0 && v < 100)) o.pad = ts.pad.map((v) => r2(Math.round(v * 4) / 4));
+    if (Array.isArray(ts.bd) && ts.bd.length === rows.length) {
+      const side = (x) => { const m = SIDE.exec(String(x || '').toLowerCase().trim()); return m ? r2(Math.min(12, +m[1])) + ' ' + m[2] : ''; };
+      const bd = rows.map((r, i) => r.map((_, j) => { const v = String((ts.bd[i] || [])[j] || ''); const s = v.split('|'); return s.length === 4 ? s.map(side).join('|') : '|||'; }));
+      if (bd.some((r) => r.some((x) => x !== '|||'))) o.bd = bd;
+    }
+    if (Array.isArray(ts.cg) && ts.cg.length === rows.length) {      // the spacing of the lines in each cell: 'before,after,line' (pt, pt, multiple)
+      const cg = rows.map((r, i) => r.map((_, j) => { const v = String((ts.cg[i] || [])[j] || '').split(','); if (v.length !== 3) return ''; const g = normSpacing([+v[0], +v[1], 0, 0, +v[2]], 'p'); return g ? [g[0], g[1], g[4]].join(',') : ''; }));
+      if (cg.some((r) => r.some(Boolean))) o.cg = cg;
+    }
+    return Object.keys(o).length ? o : undefined;
+  }
   const RANK = { setup: 0, hd: 1, ft: 3 };
   function norm(list) {
     const out = [];
@@ -64,24 +137,33 @@ const WordSync = (() => {
         if (n(ps.fd, 0, 500) != null) o.ps.fd = n(ps.fd, 0, 500);
         if (out.some((x) => x.k === 'setup')) continue;    // only one
       } else if (o.k === 'table') {
-        o.t = ''; o.rows = (Array.isArray(p.rows) ? p.rows : []).slice(0, 300).map((r) => (Array.isArray(r) ? r : []).slice(0, 40).map((c) => clean(c).slice(0, 4000)));
+        o.t = ''; o.rows = (Array.isArray(p.rows) ? p.rows : []).slice(0, 300).map((r) => (Array.isArray(r) ? r : []).slice(0, 40).map((c) => cleanCell(c).slice(0, 4000)));
         if (Array.isArray(p.sh)) {
           const sh = o.rows.map((r, i) => r.map((_, j) => { const c = String((p.sh[i] || [])[j] || '').toLowerCase(); return COLOR.test(c) && c !== '#ffffff' ? c : ''; }));
           if (sh.some((r) => r.some(Boolean))) o.sh = sh;
         }
+        if (Array.isArray(p.cr)) {       // the formatting in each cell (runs over the cell's words, like r)
+          const cr = o.rows.map((r, i) => r.map((c, j) => normRuns((p.cr[i] || [])[j], c) || 0));
+          if (cr.some((r) => r.some(Boolean))) o.cr = cr;
+        }
+        const ts = normLook(p.ts, o.rows);
+        if (ts) o.ts = ts;
       } else {
         if ((o.k === 'hd' || o.k === 'ft') && !o.t.trim()) continue;   // empty header and footer lines don't count
         if (p && LOCKS.includes(p.lock) && o.k !== 'hd' && o.k !== 'ft') o.lock = p.lock;
         if (p && /^[crj]$/.test(p.a || '')) o.a = p.a;
         const r = o.lock ? undefined : normRuns(p && p.r, o.t);
         if (r) o.r = r;
+        const g = o.lock || o.k === 'hd' || o.k === 'ft' ? null : normSpacing(p && p.g, o.k);
+        if (g) o.g = g;
       }
       out.push(o);
     }
     // the page setup first, then the header, the text, the footer (stable, so the order inside each part stays)
     return out.map((o, i) => [RANK[o.k] != null ? RANK[o.k] : 2, i, o]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
   }
-  const key = (p) => p.k + '\u0001' + (p.lock || '') + '\u0001' + p.t + (p.rows ? '\u0001' + JSON.stringify(p.rows) : '') + (p.a ? '\u0001a' + p.a : '') + (p.r ? '\u0001r' + JSON.stringify(p.r) : '') + (p.sh ? '\u0001s' + JSON.stringify(p.sh) : '') + (p.ps ? '\u0001p' + JSON.stringify(p.ps) : '');
+  const key = (p) => p.k + '\u0001' + (p.lock || '') + '\u0001' + p.t + (p.rows ? '\u0001' + JSON.stringify(p.rows) : '') + (p.a ? '\u0001a' + p.a : '') + (p.r ? '\u0001r' + JSON.stringify(p.r) : '') + (p.sh ? '\u0001s' + JSON.stringify(p.sh) : '') + (p.ps ? '\u0001p' + JSON.stringify(p.ps) : '') +
+    (p.g ? '\u0001g' + p.g.join(',') : '') + (p.cr ? '\u0001c' + JSON.stringify(p.cr) : '') + (p.ts ? '\u0001t' + JSON.stringify(p.ts) : '');
   const shape = (p) => (p && p.k === 'table' && p.rows ? p.rows.map((r) => r.length).join(',') : null);
   /* one table changed on both sides: merge cell by cell (only when it still has the same rows and cells) */
   function mergeTable(b, m, t, prefer) {
@@ -89,12 +171,23 @@ const WordSync = (() => {
     if (sb === null || sm === null || st === null) return null;
     let conflicts = 0;
     const shOf = (x, i, j) => (x.sh && x.sh[i] && x.sh[i][j]) || '';
-    const withSh = (rows, sh) => { const it = { k: 'table', t: '', rows }; if (sh && sh.some((r) => r.some(Boolean))) it.sh = sh; return it; };
+    const crOf = (x, i, j) => JSON.stringify((x.cr && x.cr[i] && x.cr[i][j]) || 0);
+    const lookOf = (x) => JSON.stringify(x.ts || null);
+    const withSh = (rows, sh, cr, ts) => {
+      const it = { k: 'table', t: '', rows };
+      if (sh && sh.some((r) => r.some(Boolean))) it.sh = sh;
+      if (cr && cr.some((r) => r.some(Boolean))) it.cr = cr;
+      if (ts) it.ts = ts;
+      return norm([it])[0];
+    };
     if (sm === sb && st === sb) {
       const pick = (bc, mc, tc) => { if (mc === bc) return tc; if (tc === bc || tc === mc) return mc; conflicts++; return prefer === 'theirs' ? tc : mc; };
       const rows = b.rows.map((r, i) => r.map((bc, j) => pick(bc, m.rows[i][j], t.rows[i][j])));
       const sh = b.rows.map((r, i) => r.map((_, j) => pick(shOf(b, i, j), shOf(m, i, j), shOf(t, i, j))));
-      return { item: withSh(rows, sh), conflicts };
+      // a cell's formatting goes with its text: when only one side changed the cell, that side's formatting too
+      const cr = b.rows.map((r, i) => r.map((_, j) => JSON.parse(rows[i][j] === m.rows[i][j] && rows[i][j] !== t.rows[i][j] ? crOf(m, i, j) : rows[i][j] === t.rows[i][j] && rows[i][j] !== m.rows[i][j] ? crOf(t, i, j) : pick(crOf(b, i, j), crOf(m, i, j), crOf(t, i, j)))));
+      const ts = JSON.parse(pick(lookOf(b), lookOf(m), lookOf(t)));
+      return { item: withSh(rows, sh, cr, ts), conflicts };
     }
     // one side (Word) changed the table's rows: its rows win; the other side's typing is carried over to the rows
     // that are still the same as before (matched by content, so a row added in the middle doesn't shift anything)
@@ -102,13 +195,14 @@ const WordSync = (() => {
     const shaped = sm !== sb ? m : t, edits = sm !== sb ? t : m;
     const row = (r) => ({ k: 'p', t: JSON.stringify(r) });
     const rows = shaped.rows.map((r) => r.slice());
+    const cr = shaped.rows.map((r, i) => r.map((_, j) => JSON.parse(crOf(shaped, i, j))));
     const matched = new Set();
     for (const [i, j] of lcs(b.rows.map(row), shaped.rows.map(row))) {
       matched.add(i);
-      b.rows[i].forEach((bc, c) => { if (edits.rows[i][c] !== bc) rows[j][c] = edits.rows[i][c]; });
+      b.rows[i].forEach((bc, c) => { if (edits.rows[i][c] !== bc) { rows[j][c] = edits.rows[i][c]; cr[j][c] = JSON.parse(crOf(edits, i, c)); } });
     }
     b.rows.forEach((r, i) => { if (!matched.has(i) && r.some((bc, c) => edits.rows[i][c] !== bc)) conflicts++; });
-    return { item: withSh(rows, shaped.sh ? shaped.sh.map((r) => r.slice()) : null), conflicts };
+    return { item: withSh(rows, shaped.sh ? shaped.sh.map((r) => r.slice()) : null, cr, shaped.ts), conflicts };
   }
   function same(a, b) {
     if (!a || !b || a.length !== b.length) return false;
@@ -239,5 +333,5 @@ const WordSync = (() => {
       reset() { st.ver = 0; st.inFlight = 0; st.sent = null; },
     };
   }
-  return { KINDS, LOCKS, norm, key, shape, same, lcs, hunks, merge3, makeClient, clean, words, fmt, fmtGet, perWord, runsOf };
+  return { KINDS, LOCKS, norm, key, shape, same, lcs, hunks, merge3, makeClient, clean, cleanCell, words, fmt, fmtGet, perWord, runsOf, mainOf, relMain, splitLines, joinLines };
 })();

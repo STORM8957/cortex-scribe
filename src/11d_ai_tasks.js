@@ -19,6 +19,11 @@
    To add an AI feature: add a task here, pass its id, and add it to docs/AI.md.
    Test 20 fails when a request in src/ has no task id or uses an unknown one. */
 const AI_TASKS = {
+  'blender.script': {
+    name: 'Blender script', feature: 'Blender window → Cmd (or right-click → Ask the AI to change the scene)', code: '54_blender.js blCmd',
+    does: 'Write a short Python script for Blender (bpy) that makes the change the student asks for in the scene described.', input: 'the request, the Blender version, the scene’s objects (names, types, places, sizes, which are selected), the description of the object',
+    output: 'Python code only (bpy, bmesh, math, random, mathutils); shown to the student, who decides whether it runs', tier: 'default', images: 'no',
+  },
   'ai.test': {
     name: 'Connection test', feature: 'AI settings → Test', code: '11c_ai.js AIConn.test',
     does: 'Check that the connection works.', input: 'one short instruction', output: 'the word OK', tier: 'default', images: 'no',

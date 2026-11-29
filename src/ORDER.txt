@@ -48,6 +48,7 @@
 51_pagesetup.js
 52_pdf.js
 53_settings.js
+54_blender.js
 31_backup.js
 26_rest.js
 99_end.html

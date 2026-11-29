@@ -14,12 +14,14 @@
   const init = window.FAKE_WORD_INIT || {};
   let uid = 0;
   const F = ['b', 'i', 'u', 's'];
-  const fmtObj = (f) => { const o = {}; for (const x of String(f || '').split(';')) { if (F.includes(x)) o[x] = true; const m = /^(c|h)=(#[0-9a-f]{6})$/i.exec(x); if (m) o[m[1]] = m[2].toLowerCase(); } return o; };
-  const fmtStr = (o) => [...F.filter((k) => o[k]), o.c ? 'c=' + o.c : '', o.h ? 'h=' + o.h : ''].filter(Boolean).join(';');
+  // a letter's formatting: b i u s, c=colour, h=highlight, z=size, f=font name (missing z / f = the paragraph's font)
+  const fmtObj = (f) => { const o = {}; for (const x of String(f || '').split(';')) { if (F.includes(x)) o[x] = true; const m = /^(c|h)=(#[0-9a-f]{6})$/i.exec(x); if (m) o[m[1]] = m[2].toLowerCase(); const z = /^z=([\d.]+)$/.exec(x); if (z) o.z = +z[1]; const n = /^f=(.+)$/.exec(x); if (n) o.f = n[1]; } return o; };
+  const fmtStr = (o) => [...F.filter((k) => o[k]), o.c ? 'c=' + o.c : '', o.h ? 'h=' + o.h : '', o.z ? 'z=' + o.z : '', o.f ? 'f=' + o.f : ''].filter(Boolean).join(';');
   // a paragraph; table: the table's number (0 = not in a table), r / c: its cell (one paragraph per cell here)
   const mk = (p) => {
     const text = p.text || '';
-    const o = { id: ++uid, text, style: p.style || 'Normal', list: p.list || null, table: p.table || 0, r: p.r || 0, c: p.c || 0, pics: p.pics || 0, font: p.font || { name: 'Aptos', size: 11 }, align: p.align || 'Left', shade: p.shade || '', fields: [] };
+    const o = { id: ++uid, text, style: p.style || 'Normal', list: p.list || null, table: p.table || 0, r: p.r || 0, c: p.c || 0, pics: p.pics || 0, font: p.font || { name: init.fontName || 'Aptos', size: init.fontSize || 11 }, align: p.align || 'Left', shade: p.shade || '', fields: [],
+      sp: (p.sp || [0, 0, 0, 0, 12]).slice(), cw: p.cw || 0, bd: p.bd || null, pad: p.pad || null, rh: p.rh || 0 };   // sp = spacing [before, after, left, first line, line spacing (12 = single)]; cell: width, borders, padding
     o.f = Array.isArray(p.f) ? p.f.slice(0, text.length) : Array.from(text, () => p.fmt || (p.style === 'Heading1' ? 'c=#2f5496' : ''));
     while (o.f.length < text.length) o.f.push('');
     o.fields = [];
@@ -27,7 +29,9 @@
     return o;
   };
   const tableIds = () => [...new Set(D.paras.filter((p) => p.table).map((p) => p.table))];
-  const rowsOf = (id) => { const rows = []; for (const p of D.paras) if (p.table === id) (rows[p.r] = rows[p.r] || [])[p.c] = p.text; return rows.map((r) => (r || []).map((x) => x || '')); };
+  // a cell can hold several paragraphs (its lines)
+  const rowsOf = (id) => { const rows = []; for (const p of D.paras) if (p.table === id) { const r = (rows[p.r] = rows[p.r] || []); r[p.c] = r[p.c] == null ? p.text : r[p.c] + '\n' + p.text; } return rows.map((r) => (r || []).map((x) => x || '')); };
+  const cellParas = (id, r, c) => D.paras.filter((q) => q.table === id && q.r === r && q.c === c);
   const cellOf = (id, r, c) => D.paras.find((q) => q.table === id && q.r === r && q.c === c);
   const S0 = { orientation: 'Portrait', pageWidth: 595.3, pageHeight: 841.9, topMargin: 70.85, rightMargin: 70.85, bottomMargin: 56.7, leftMargin: 70.85, headerDistance: 35.4, footerDistance: 35.4 };
   const D = { url: init.url || 'C:\\Users\\Kawi\\Documents\\Aufsatz.docx', paras: (init.paras || [{ text: '' }]).map(mk), head: (init.head || [{ text: '' }]).map(mk), foot: (init.foot || [{ text: '' }]).map(mk),
@@ -37,7 +41,7 @@
   function runsHtml(p) {
     let html = '', i = 0;
     while (i < p.text.length) { let j = i; while (j < p.text.length && p.f[j] === p.f[i]) j++; const o = fmtObj(p.f[i]);
-      const st = (o.b ? 'font-weight:700;' : '') + (o.i ? 'font-style:italic;' : '') + (o.u || o.s ? 'text-decoration:' + (o.u ? 'underline ' : '') + (o.s ? 'line-through' : '') + ';' : '') + (o.c ? 'color:' + o.c + ';' : '') + (o.h ? 'background:' + o.h + ';' : '');
+      const st = (o.b ? 'font-weight:700;' : '') + (o.i ? 'font-style:italic;' : '') + (o.u || o.s ? 'text-decoration:' + (o.u ? 'underline ' : '') + (o.s ? 'line-through' : '') + ';' : '') + (o.c ? 'color:' + o.c + ';' : '') + (o.h ? 'background:' + o.h + ';' : '') + (o.z ? 'font-size:' + o.z + 'pt;' : '') + (o.f ? 'font-family:' + o.f + ';' : '');
       html += st ? '<span style="' + st + '">' + esc(p.text.slice(i, j)) + '</span>' : esc(p.text.slice(i, j)); i = j; }
     return html;
   }
@@ -47,7 +51,7 @@
     if (!box) {
       if (!document.body) return;
       box = document.createElement('div'); box.id = 'fakeWord';
-      box.style.cssText = 'position:fixed;left:0;top:0;bottom:0;width:58%;overflow:auto;background:#e9e9ec;padding:24px 28px;box-sizing:border-box;font:15px/1.5 Calibri,Carlito,"Segoe UI",sans-serif;color:#111';
+      box.style.cssText = 'position:fixed;left:0;top:0;bottom:0;width:58%;overflow:auto;background:#e9e9ec;padding:24px 28px;box-sizing:border-box;font:' + (init.fontSize || 11) + 'pt/1.2 ' + (init.fontName || 'Calibri') + ',Carlito,"Segoe UI",sans-serif;color:' + (init.color || '#111');
       document.body.prepend(box); document.body.style.marginLeft = '58%';
     }
     const land = D.setup.orientation === 'Landscape';
@@ -58,10 +62,13 @@
       const st = p.style === 'Heading1' ? 'font-size:24px;margin:6px 0' : p.style === 'Heading2' ? 'font-size:19px;color:#2f5496' : p.style === 'Heading3' ? 'font-size:16px;color:#1f3763' : '';
       if (p.table) {
         if (D.paras[D.paras.indexOf(p) - 1] && D.paras[D.paras.indexOf(p) - 1].table === p.table) continue;
-        html += '<table style="border-collapse:collapse;margin:6px 0">' + rowsOf(p.table).map((r, ri) => '<tr>' + r.map((c, ci) => '<td style="border:1px solid #888;padding:3px 8px;min-width:110px;background:' + ((cellOf(p.table, ri, ci) || {}).shade || 'none') + '">' + (esc(c) || '&nbsp;') + '</td>').join('') + '</tr>').join('') + '</table>';
+        const bdr = (b) => (b && b.type !== 'None' && b.width > 0 ? b.width + 'pt solid ' + b.color : 'none');
+        html += '<table style="border-collapse:collapse;margin:0">' + rowsOf(p.table).map((r, ri) => '<tr>' + r.map((_, ci) => { const q = cellOf(p.table, ri, ci) || {}, b = q.bd, pd = q.pad;
+          return '<td style="vertical-align:top;' + (b ? ['Top', 'Right', 'Bottom', 'Left'].map((sd) => 'border-' + sd.toLowerCase() + ':' + bdr(b[sd])).join(';') : 'border:1px solid #888') + ';padding:' + (pd ? pd.map((v) => v + 'pt').join(' ') : '3px 8px') + ';' + (q.cw ? 'width:' + q.cw + 'pt;' : 'min-width:110px;') + (q.rh && ci === 0 ? 'height:' + q.rh + 'pt;' : '') + 'background:' + (q.shade || 'none') + '">' +
+            cellParas(p.table, ri, ci).map((x) => '<div style="margin:' + x.sp[0] + 'pt 0 ' + x.sp[1] + 'pt">' + (runsHtml(x) || '&nbsp;') + '</div>').join('') + '</td>'; }).join('') + '</tr>').join('') + '</table>';
         if (D.paras.some((q) => q.table === p.table && q.pics)) html += '<div style="font-size:11px;color:#2b579a">[Bild in der Tabelle]</div>';
       } else if (p.pics) html += '<div style="width:160px;height:70px;background:linear-gradient(135deg,#9ecbff,#3a7bd5);border-radius:4px;color:#fff;font-size:12px;padding:6px">[Bild] ' + esc(p.text) + '</div>';
-      else html += '<p style="margin:4px 0;text-align:' + ta(p) + ';' + st + '">' + (p.list === 'bullet' ? '• ' : p.list === 'number' ? (++n) + '. ' : '') + (runsHtml(p) || '&nbsp;') + '</p>';
+      else html += '<p style="margin:' + p.sp[0] + 'pt 0 ' + p.sp[1] + 'pt ' + p.sp[2] + 'pt;text-indent:' + p.sp[3] + 'pt;line-height:' + (1.2 * p.sp[4] / 12) + ';text-align:' + ta(p) + ';' + st + '">' + (p.list === 'bullet' ? '• ' : p.list === 'number' ? (++n) + '. ' : '') + (runsHtml(p) || '&nbsp;') + '</p>';
       if (p.list !== 'number') n = p.list ? n : 0;
     }
     html += D.foot.filter((p) => p.text).map((p) => '<div style="font-size:12px;color:#555;border-top:1px dashed #bbb;margin-top:18px;text-align:' + ta(p) + '">' + runsHtml(p) + '</div>').join('');
@@ -87,10 +94,11 @@
     const read = () => {
       const p = getP(), [a, b] = span(), fs = p.f.slice(a, b).map(fmtObj);
       if (!fs.length) return { bold: false, italic: false, underline: 'None', strikeThrough: false, color: '#000000', highlightColor: null, name: p.font.name, size: p.font.size };
+      const raw = (k, dflt) => { const s = new Set(fs.map((o) => (o[k] == null ? dflt : o[k]))); return s.size > 1 ? null : [...s][0]; };
       const all = (k) => (fs.every((o) => o[k]) ? true : fs.every((o) => !o[k]) ? false : null);
       const one = (k, none, mixed) => { const s = new Set(fs.map((o) => o[k] || '')); return s.size > 1 ? mixed : ([...s][0] ? [...s][0].toUpperCase() : none); };
       const u = all('u');
-      return { bold: all('b'), italic: all('i'), underline: u == null ? null : u ? 'Single' : 'None', strikeThrough: all('s'), color: one('c', '#000000', null), highlightColor: one('h', null, ''), name: p.font.name, size: p.font.size };
+      return { bold: all('b'), italic: all('i'), underline: u == null ? null : u ? 'Single' : 'None', strikeThrough: all('s'), color: one('c', '#000000', null), highlightColor: one('h', null, ''), name: raw('f', p.font.name), size: raw('z', p.font.size) };
     };
     const f = { _v: null, _snap() { f._v = read(); } };
     const set = (k, fn) => ctx.q.push(() => { const p = getP(), [a, b] = span(); for (let i = a; i < b; i++) { const o = fmtObj(p.f[i]); fn(o); p.f[i] = fmtStr(o); } });
@@ -98,7 +106,8 @@
     Object.defineProperty(f, 'underline', { get() { if (!f._v) NOT_LOADED('font/underline'); return f._v.underline; }, set(v) { set('u', (o) => { o.u = v && v !== 'None'; }); } });
     Object.defineProperty(f, 'color', { get() { if (!f._v) NOT_LOADED('font/color'); return f._v.color; }, set(v) { const c = String(v || '').toLowerCase(); set('c', (o) => { o.c = /^#[0-9a-f]{6}$/.test(c) && c !== '#000000' ? c : null; }); } });
     Object.defineProperty(f, 'highlightColor', { get() { if (!f._v) NOT_LOADED('font/highlightColor'); return f._v.highlightColor; }, set(v) { const c = String(v || '').toLowerCase(); set('h', (o) => { o.h = /^#[0-9a-f]{6}$/.test(c) ? c : null; }); } });
-    for (const prop of ['name', 'size']) Object.defineProperty(f, prop, { get() { if (!f._v) NOT_LOADED('font/' + prop); return f._v[prop]; } });
+    Object.defineProperty(f, 'size', { get() { if (!f._v) NOT_LOADED('font/size'); return f._v.size; }, set(v) { set('z', (o) => { const p = getP(); o.z = +v > 0 && +v !== p.font.size ? +v : null; }); } });
+    Object.defineProperty(f, 'name', { get() { if (!f._v) NOT_LOADED('font/name'); return f._v.name; }, set(v) { set('f', (o) => { const p = getP(); o.f = v && v !== p.font.name ? String(v) : null; }); } });
     return f;
   }
 
@@ -166,21 +175,33 @@
   }
   class Table {
     constructor(ctx, id) { this.ctx = ctx; this.id = id; this.values = rowsOf(id); this.nestingLevel = 1; this.rowCount = this.values.length; }
+    get rows() {      // rows: their least height (preferredHeight, points; 0 = as high as the text), kept on the row's first cell (rh)
+      const ctx = this.ctx, id = this.id;
+      return { _items: null, load() { ctx.q.push(() => { this._items = rowsOf(id).map((_, r) => ({ preferredHeight: (cellOf(id, r, 0) || {}).rh || 0 })); }); return this; }, get items() { if (!this._items) NOT_LOADED('items'); return this._items; } };
+    }
     getCell(r, c) {
       const ctx = this.ctx, id = this.id;
+      const SIDE = { Top: 0, Right: 1, Bottom: 2, Left: 3 };
       const cell = { _v: null,
-        set value(v) { ctx.q.push(() => { const p = cellOf(id, r, c); if (!p) { D.errors.push('no cell ' + r + ',' + c); return; } if (p.pics) { D.lostPictures += p.pics; p.pics = 0; } setText(p, v, 'Replace'); }); },
+        // the value replaces the whole cell with one paragraph (like Word; a \n would make a new paragraph there)
+        set value(v) { ctx.q.push(() => { const p = cellOf(id, r, c); if (!p) { D.errors.push('no cell ' + r + ',' + c); return; } if (p.pics) { D.lostPictures += p.pics; p.pics = 0; } if (/\n/.test(v)) D.errors.push('cell value with a line break'); for (const q of cellParas(id, r, c).slice(1)) D.paras.splice(D.paras.indexOf(q), 1); setText(p, v, 'Replace'); }); },
+        get columnWidth() { if (!cell._v) NOT_LOADED('columnWidth'); return cell._v.columnWidth; },
+        get body() { return { paragraphs: new Paras(ctx, D.paras, (q) => q.table === id && q.r === r && q.c === c) }; },
+        getBorder(sd) { const b = { _v: null, load() { ctx.q.push(() => { const p = cellOf(id, r, c); b._v = (p && p.bd && p.bd[sd]) || { type: 'Single', color: '#000000', width: 0.5 }; }); return b; } };
+          for (const k of ['type', 'color', 'width']) Object.defineProperty(b, k, { get() { if (!b._v) NOT_LOADED(k); return b._v[k]; } });
+          return b; },
+        getCellPadding(sd) { const res = { _v: null, get value() { if (res._v == null) NOT_LOADED('value'); return res._v; } }; ctx.q.push(() => { const p = cellOf(id, r, c); res._v = p && p.pad ? p.pad[SIDE[sd]] : (sd === 'Left' || sd === 'Right' ? 5.4 : 0); }); return res; },
         set shadingColor(v) { ctx.q.push(() => { const p = cellOf(id, r, c); if (!p) { D.errors.push('no cell ' + r + ',' + c); return; } const s = String(v || '').toUpperCase(); p.shade = s === '#FFFFFF' ? '' : s; }); },
         get shadingColor() { if (!cell._v) NOT_LOADED('shadingColor'); return cell._v.shadingColor; },
-        load() { ctx.q.push(() => { const p = cellOf(id, r, c); cell._v = { shadingColor: p && p.shade ? p.shade : '#FFFFFF' }; }); return cell; } };
+        load() { ctx.q.push(() => { const p = cellOf(id, r, c); cell._v = { shadingColor: p && p.shade ? p.shade : '#FFFFFF', columnWidth: p && p.cw ? p.cw : 100 }; }); return cell; } };
       return cell;
     }
   }
   class Paras {
-    constructor(ctx, list) { this.ctx = ctx; this.list = list; this._items = null; }
+    constructor(ctx, list, only) { this.ctx = ctx; this.list = list; this.only = only; this._items = null; }
     load(props) {
       const want = String(props || '').split(',').map((s) => s.trim().replace(/^items\//, ''));
-      this.ctx.q.push(() => { this._items = this.list.map((p) => { const x = new Para(this.ctx, p, this.list); x._snap(want); return x; }); });
+      this.ctx.q.push(() => { this._items = this.list.filter(this.only || (() => true)).map((p) => { const x = new Para(this.ctx, p, this.list); x._snap(want); return x; }); });
       return this;
     }
     getFirst() { const px = new Para(this.ctx, this.list[0], this.list); return px; }
@@ -191,6 +212,7 @@
     _snap(props) { for (const k of props) { if (k === 'text') this._v.text = this.para.p.text.slice(this.a, this.b); else if (k.startsWith('font/')) this.font._snap(); } }
     get text() { if (!('text' in this._v)) NOT_LOADED('text'); return this._v.text; }
   }
+  const SP = { spaceBefore: 0, spaceAfter: 1, leftIndent: 2, firstLineIndent: 3, lineSpacing: 4 };
   class Para {
     constructor(ctx, p, list) { this.ctx = ctx; this.p = p; this.list = list || D.paras; this._v = {}; this.font = fontOf(ctx, () => this.p); }
     _snap(props) {
@@ -202,6 +224,7 @@
         else if (k === 'isListItem') this._v.isListItem = !!p.list;
         else if (k === 'tableNestingLevel') this._v.tableNestingLevel = p.table ? 1 : 0;
         else if (k === 'alignment') this._v.alignment = p.align;
+        else if (SP[k] != null) this._v[k] = p.sp[SP[k]];
         else if (k.startsWith('font/')) this.font._snap();
       }
     }
@@ -213,6 +236,9 @@
     get isListItem() { return this._get('isListItem'); }
     get tableNestingLevel() { return this._get('tableNestingLevel'); }
     get alignment() { return this._get('alignment'); }
+    get spaceBefore() { return this._get('spaceBefore'); } get spaceAfter() { return this._get('spaceAfter'); } get leftIndent() { return this._get('leftIndent'); } get firstLineIndent() { return this._get('firstLineIndent'); } get lineSpacing() { return this._get('lineSpacing'); }
+    set spaceBefore(v) { this._sp(0, v); } set spaceAfter(v) { this._sp(1, v); } set leftIndent(v) { this._sp(2, v); } set firstLineIndent(v) { this._sp(3, v); } set lineSpacing(v) { this._sp(4, v); }
+    _sp(i, v) { this.ctx.q.push(() => { if (typeof v !== 'number' || !isFinite(v)) { D.errors.push('spacing ' + v); return; } this.p.sp[i] = v; }); }
     set alignment(v) { this.ctx.q.push(() => { if (!['Left', 'Centered', 'Right', 'Justified'].includes(v)) { D.errors.push('alignment ' + v); return; } this.p.align = v; }); }
     set styleBuiltIn(v) { this.ctx.q.push(() => { this.p.style = v; const l = listOf(v); if (l) this.p.list = l; }); }
     get inlinePictures() {
@@ -265,11 +291,11 @@
     }
     insertParagraph(text, loc) {
       const px = new Para(this.ctx, null, this.list);
-      this.ctx.q.push(() => { const ps = this.list, i = ps.indexOf(this.p); const np = mk({ text, style: this.p.style, list: this.p.list, table: this.p.table }); np.align = this.p.align; ps.splice(loc === 'Before' ? i : i + 1, 0, np); px.p = np; });
+      this.ctx.q.push(() => { const ps = this.list, i = ps.indexOf(this.p); const np = mk({ text, style: this.p.style, list: this.p.list, table: this.p.table, r: this.p.r, c: this.p.c, sp: this.p.sp }); np.align = this.p.align; np.font = this.p.font; np.f = Array.from(text, () => this.p.f[this.p.f.length - 1] || ''); ps.splice(loc === 'Before' ? i : i + 1, 0, np); px.p = np; });
       return px;
     }
     detachFromList() { this.ctx.q.push(() => { if (!this.p.list) { const e = new Error('detachFromList: this paragraph is not in a list'); D.errors.push(e.message); throw e; } this.p.list = null; if (/^List/.test(this.p.style)) this.p.style = 'Normal'; }); }
-    delete() { this.ctx.q.push(() => { const ps = this.list, i = ps.indexOf(this.p); if (ps.length === 1) { D.errors.push('tried to delete the last paragraph'); this.p.text = ''; this.p.f = []; return; } if (i >= 0) ps.splice(i, 1); }); }
+    delete() { this.ctx.q.push(() => { const ps = this.list, i = ps.indexOf(this.p); if (this.p.table && cellParas(this.p.table, this.p.r, this.p.c).length === 1) { D.errors.push('tried to delete the last paragraph of a cell'); return; } if (ps.length === 1) { D.errors.push('tried to delete the last paragraph'); this.p.text = ''; this.p.f = []; return; } if (i >= 0) ps.splice(i, 1); }); }
   }
 
   window.Office = {
@@ -293,6 +319,11 @@
     cell(table, r, c, text) { setText(cellOf(table, r, c), text); render(); fire(); },
     addRow(table, cells) { const ps = D.paras.filter((q) => q.table === table); const last = ps[ps.length - 1]; const r = last.r + 1; D.paras.splice(D.paras.indexOf(last) + 1, 0, ...cells.map((t, c) => mk({ text: t, table, r, c }))); render(); fire(); },
     rows: (table) => rowsOf(table),
+    cellLines(table, r, c, lines) { const ps = cellParas(table, r, c), first = ps[0]; for (const q of ps.slice(1)) D.paras.splice(D.paras.indexOf(q), 1); setText(first, lines[0]); let at = D.paras.indexOf(first); for (const t of lines.slice(1)) D.paras.splice(++at, 0, mk({ text: t, table, r, c, sp: first.sp, cw: 0 })); render(); fire(); },
+    cellFmt: (table, r, c) => cellParas(table, r, c).map((p) => fakeWord.fmtOf(p)).join(' / '),
+    fmtOf(p) { const out = []; let k = 0; while (k < p.text.length) { let j = k; while (j < p.text.length && p.f[j] === p.f[k]) j++; if (p.f[k]) out.push(p.text.slice(k, j).trim() + ':' + p.f[k]); k = j; } return out.join(' | '); },
+    spacing: (i) => D.paras[i].sp.slice(),
+    dump: () => D.paras.map((p) => ({ text: p.text, f: p.f.slice(), sp: p.sp.slice(), shade: p.shade, bd: p.bd, cw: p.cw, pad: p.pad })),
     setStyle(i, style) { D.paras[i].style = style; D.paras[i].list = listOf(style); render(); fire(); },
     // formatting: fmt of the letters [a, b) of paragraph i (part 'head' / 'foot' for the header and footer)
     format(i, a, b, fmt, part) { const p = pick(part)[i]; for (let k = a; k < b && k < p.text.length; k++) p.f[k] = fmt; render(); fire(); },

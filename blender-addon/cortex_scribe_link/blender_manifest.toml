@@ -1,0 +1,17 @@
+schema_version = "1.0.0"
+
+id = "cortex_scribe_link"
+version = "1.0.0"
+name = "Cortex Scribe link"
+tagline = "Show this scene live in Cortex Scribe and change it from there"
+maintainer = "Kawi (STORM8957)"
+type = "add-on"
+
+blender_version_min = "4.2.0"
+
+# Blender add-ons use Blender's own code, so they are GPL
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+network = "Talk to Cortex Scribe on this computer (127.0.0.1 only)"
+files = "Write a rendered picture to the temporary folder and keep the link code in ~/.cortex-scribe"

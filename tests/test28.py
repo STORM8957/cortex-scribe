@@ -111,7 +111,7 @@ async def main():
             await shot(word, 'wl_2_word_linked.png')
 
             # 4. page → Word: typing at the end, a new paragraph, a new list item
-            await pg.click('.flow p:last-of-type'); await pg.keyboard.press('End'); await pg.keyboard.type(' Ende gut.')
+            await pg.click('.flow > p:last-of-type'); await pg.keyboard.press('End'); await pg.keyboard.type(' Ende gut.')
             await pg.keyboard.press('Enter'); await pg.keyboard.type('Neuer Absatz')
             got = await until(word, "fakeWord.list().some(p => p.text === 'Neuer Absatz') && fakeWord.list().some(p => p.text === 'Schluss. Ende gut.')")
             await pg.click('.flow li:nth-child(2)'); await pg.keyboard.press('End'); await pg.keyboard.press('Enter'); await pg.keyboard.type('Anaphase')
@@ -167,7 +167,7 @@ async def main():
             # 8. the link off (bridge stopped): changes on both sides are merged when it comes back
             bridge.terminate(); bridge.wait(5)
             await pg.wait_for_timeout(600)
-            await pg.click('.flow p:last-of-type'); await pg.keyboard.press('End'); await pg.keyboard.type(' Offline hier.')
+            await pg.click('.flow > p:last-of-type'); await pg.keyboard.press('End'); await pg.keyboard.type(' Offline hier.')
             n = await word.evaluate("fakeWord.list().length")
             await word.evaluate("fakeWord.insert(%d, 'Offline in Word.')" % n)
             await pg.wait_for_timeout(800)

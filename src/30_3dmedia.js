@@ -157,7 +157,8 @@ async function describeWin(id) {
 }
 /* right-click menu items for a 3D window */
 function w3MenuItems(o) {
-  const items = [{ label: '3D window: ' + (o.name || '3D model'), header: true }];
+  const bl = blRoot(o);       // a Blender window: Blender's own items first (54_blender.js)
+  const items = bl ? blMenuItems(o) : [{ label: '3D window: ' + (o.name || '3D model'), header: true }];
   if (cur.ro) return items;
   items.push({ label: 'Add a note with an arrow', icon: 'note', fn: () => addWinNote(o.id) },
     { label: 'Take a screenshot', icon: 'image', fn: () => takeShot(o.id) },
@@ -168,9 +169,11 @@ function w3MenuItems(o) {
     { label: 'Pause the 3D engine behind pictures and videos', checked: o.engineOff !== false, fn: () => setOpt(o, 'engineOff', o.engineOff === false) },
     { label: 'Spin', checked: !!o.spin, fn: () => setOpt(o, 'spin', !o.spin) },
     { label: 'Spin speed', icon: 'refresh', sub: () => SPIN_SPEEDS.map(([l, v]) => ({ label: l + (v === SPIN_DEFAULT ? ' (normal)' : ''), checked: spinRate(o) === v, fn: () => { o.spinSpeed = v; setOpt(o, 'spin', true); } })) },
-    { label: 'Pieces: dissect, inside parts, arrange', icon: 'dissect', sub: () => piecesItems(o) },
+    bl ? { label: 'Pieces: arrange the objects, X-ray, a window per object', icon: 'dissect', sub: () => blPiecesItems(o) } : { label: 'Pieces: dissect, inside parts, arrange', icon: 'dissect', sub: () => piecesItems(o) },
     { label: 'Describe the object for the AI…', icon: 'edit', fn: () => describeWin(o.id) },
-    { label: 'New camera angle window', icon: 'cube', fn: () => newCameraWindow(o.id) }, { sep: true });
+    { label: 'New camera angle window', icon: 'cube', fn: () => newCameraWindow(o.id) });
+  if (!bl && BL.state === 'on') items.push({ label: 'Send this model to Blender', icon: 'upload', fn: () => blSendWin(o.id) });
+  items.push({ sep: true });
   return items;
 }
 /* several windows chosen (Ctrl + right-click): one menu whose choices change all of them.
