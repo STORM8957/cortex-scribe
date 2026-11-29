@@ -133,8 +133,10 @@ async def main():
             if local_three.exists(): await ctx.route('**/three.min.js', lambda route: route.fulfill(path=str(local_three), content_type='application/javascript'))
             await ctx.route(re.compile(r'^https://api\.openai\.com/.*'), ai)
             await ctx.add_init_script(SEED)
+            if os.environ.get('CS_DEBUG_STORAGE'):      # log every removal from localStorage, with where it came from
+                await ctx.add_init_script("(() => { const S = Storage.prototype, rm = S.removeItem, cl = S.clear; S.removeItem = function (k) { if (/^inkling:(pref|data):/.test(k) && !/^inkling:data:verd_/.test(k)) console.log('STORAGE remove ' + k + ' ' + new Error().stack.split('\\n').slice(1, 4).join(' | ')); return rm.call(this, k); }; S.clear = function () { console.log('STORAGE clear ' + new Error().stack); return cl.call(this); }; addEventListener('pagehide', () => console.log('STORAGE keys at pagehide ' + localStorage.length)); console.log('STORAGE keys at start ' + localStorage.length + ' ' + location.href.slice(-30)); })()")
             pg = ctx.pages[0] if ctx.pages else await ctx.new_page(); pg.on('pageerror', lambda e: errs.append('app: ' + str(e))); pg.on('crash', lambda *_: errs.append('the page crashed'))
-            pg.on('console', lambda m: print('CONSOLE', m.text[:300]) if m.type == 'error' else None)
+            pg.on('console', lambda m: print('CONSOLE', m.text[:300]) if m.type == 'error' or m.text.startswith('STORAGE') else None)
             await pg.goto(APP); await pg.wait_for_timeout(1200)
 
             # 1. the Blender tab: a wrong code, then the right one
@@ -323,6 +325,9 @@ async def main():
             must['Blender closed and opened'] = off and pic and again
 
             # 16. the add-on from the app: a zip that Blender installs
+            if not await until(pg, "[...document.querySelectorAll('.ribbon button.tb')].some(b => b.textContent.includes('Get the add-on'))", 10):
+                print('   no “Get the add-on”: ribbon says', json.dumps(await pg.evaluate("(document.querySelector('.ribbon') || {}).innerText || null")), '| tab:', await pg.evaluate("localStorage.getItem('inkling:pref:rtab')"), '| crumbs:', json.dumps(await pg.evaluate("document.querySelector('#crumbs').innerText")), '| modal:', await pg.evaluate("!!document.querySelector('.modal')"), '| state:', await pg.evaluate("__csBlender.state"))
+                await shot(pg, 'bl_fail_addon.png')
             async with pg.expect_download() as dl:
                 await pg.click('.ribbon button.tb:has-text("Get the add-on")')
             path = os.path.join(HOME, 'cortex_scribe_link.zip'); await (await dl.value).save_as(path)
