@@ -21,6 +21,7 @@
           case 'store_del': del('data/' + args.key); return null;
           case 'file_put': if (!(args instanceof Uint8Array) || !okName(hdr['x-name'])) throw 'bad file'; set('media/' + hdr['x-name'], b64(args)); return null;
           case 'file_get': { const v = get('media/' + args.name); if (v == null) throw 'not found'; return unb64(v).buffer; }
+          case 'file_del': if (!okName(args.name)) throw 'bad file'; del('media/' + args.name); return null;
           case 'save_as': __desk.saved = { name: decodeURIComponent(hdr['x-filename']), text: new TextDecoder().decode(args) }; return true;
           case 'close_now': __desk.closed = true; return null;
           case 'plugin:opener|open_url': __desk.opened = args.url; return null;

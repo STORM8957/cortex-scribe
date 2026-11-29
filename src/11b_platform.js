@@ -6,7 +6,7 @@
    (Tauri, `Desk` in 11_store.js; its Rust side is src-tauri/src/lib.rs).
    Every object below keeps the same shape on both:
      AI        text(input, opts) / json(input, opts) / ok / img / name   (11c_ai.js, the AI connector)
-     Files     upload(blob) / put(blob) / url(src) / blob(src)
+     Files     upload(blob) / put(blob) / url(src) / blob(src) / del(src)
      Shared    ok / get(path) / set(path, data) / del(path) / watch(path, onData, onErr)
      Live      ok / join(room)
      Me        profiles(ids)
@@ -211,6 +211,24 @@ const Files = {
     if (!isF && !String(src).startsWith('idb:')) return resolveSrc(src);
     if (mediaURLs.has(src)) return mediaURLs.get(src);
     try { const b = isF ? (Desk ? await deskBlob(src) : null) : await Files.idbBlob(src.slice(4)); if (!b) return null; const u = URL.createObjectURL(b); mediaURLs.set(src, u); return u; } catch { return null; }
+  },
+  /* delete a stored file for good (a recording, screenshot, file or sound recording): the desktop app's media folder,
+     this browser's store, Claude's files where Claude allows it. A data: URL is part of the page: nothing to delete.
+     Returns true when a file was deleted. */
+  async del(src) {
+    if (!src) return false;
+    src = String(src);
+    const u = mediaURLs.get(src); if (u) { try { URL.revokeObjectURL(u); } catch {} mediaURLs.delete(src); }
+    try {
+      if (src.startsWith('inkf:')) { if (!Desk) return false; await deskCall('file_del', { name: src.slice(5) }); return true; }
+      if (src.startsWith('idb:')) {
+        const db = await mediaDB();
+        await new Promise((res, rej) => { const tx = db.transaction('m', 'readwrite'); tx.objectStore('m').delete(src.slice(4)); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+        return true;
+      }
+      if (src.startsWith('/_blob/') && caps.assets && typeof caps.assets.delete === 'function') { await caps.assets.delete(src.slice(7)); return true; }
+    } catch (e) { console.warn('file delete', e); }
+    return false;
   },
   async blob(src) {
     if (!src) return null;

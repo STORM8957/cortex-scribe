@@ -357,6 +357,11 @@ textarea.field{min-height:120px;resize:vertical;font:14px/1.45 var(--ff)}
 .w3-btn:hover{background:var(--line-soft)}
 .w3-btn svg{width:15px;height:15px}
 .w3-btn.del{color:var(--danger)}
+/* deleting recordings and blocks: tick boxes on the rows, a bar with “Delete chosen” (33_winkit.js, 34_blocks.js) */
+.macts .btn.del{color:var(--danger)}
+.mrow input.mpick{width:18px;height:18px;flex:none;accent-color:var(--danger);margin:0 2px 0 0;cursor:pointer}
+.mpick-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--line-soft)}
+.mpick-bar .mpick-n{flex:1;min-width:160px;margin:0}
 .w3-body{flex:1;min-height:0;position:relative}
 /* Blender windows (54_blender.js): the bar with Blender's tools floats over the top left of the scene */
 .bl-bar{position:absolute;left:8px;top:8px;z-index:3;display:flex;flex-direction:column;gap:4px;max-width:calc(100% - 16px);pointer-events:none}
@@ -737,7 +742,10 @@ body.in-padmode{overflow:hidden;min-height:max(100vh,560px)}   /* gives the page
 .blk-chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .blk-chip.add{border-style:dashed;color:var(--muted)}
 .blk-fhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.blk-fhead svg{width:18px;height:18px;color:var(--accent)}.blk-fhead b{margin-right:auto}
-.blk-search{margin:0}
+.blk-search{margin:0;flex:1;min-width:0}
+.blk-searchrow{display:flex;gap:8px;align-items:center}
+.blk-choose{flex:none}
+.blk-choose[aria-pressed="true"]{background:var(--danger);border-color:var(--danger);color:#fff}
 .blk-recent{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .blk-tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
 .blk-tile{display:grid;grid-template-columns:30px 1fr;grid-template-rows:auto auto;column-gap:8px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:7px 8px;min-width:0}

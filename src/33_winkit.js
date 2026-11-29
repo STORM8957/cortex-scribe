@@ -247,9 +247,69 @@ async function libAdd(id, e) {
   mediaLib.items.unshift(it); saveMediaLib();
   return it;
 }
+/* ---------- deleting recordings, screenshots, files and sound recordings for good ----------
+   The file itself goes (Files.del: the desktop app's media folder, this browser's store, Claude's files where it
+   allows it), the entry leaves the library, and windows that showed it go back to their live view: on this page now,
+   on other pages when they are opened (pref mediaGone keeps the deleted files' srcs, so they never come back). */
+const mediaGoneSet = () => new Set(prefs.get('mediaGone', []));
+function markMediaGone(srcs) { const l = prefs.get('mediaGone', []); for (const s of srcs) if (s && !l.includes(s)) l.push(s); prefs.set('mediaGone', l.slice(-800)); }
+function dropGoneMedia() {        // the open page's windows let go of deleted files
+  if (!doc || !cur || cur.loading || cur.ro) return 0;
+  const gone = mediaGoneSet(); if (!gone.size) return 0;
+  let n = 0;
+  for (const o of objList((x) => x.t === 'm3d' || x.t === 'scr')) {
+    let ch = false;
+    if (o.rec && gone.has(o.rec)) { o.rec = null; o.recDur = null; delete o.recId; ch = true; }
+    if (o.gif && gone.has(o.gif)) { o.gif = null; ch = true; }
+    if (o.shot && gone.has(o.shot)) { o.shot = null; ch = true; }
+    if (o.file && gone.has(o.file)) { o.file = null; o.fileType = null; o.srcLabel = null; ch = true; }
+    if (!ch) continue;
+    if (o.disp === 'img' && !o.shot) o.disp = 'live';
+    if (o.disp === 'video') { if (!o.rec && !o.gif) o.disp = 'live'; else if (!o.rec) o.vmode = 'gif'; else if (!o.gif) o.vmode = 'video'; }
+    changed(o); n++;
+  }
+  if (n && view) { view.renderAll(); saveDoc('main'); }
+  return n;
+}
+async function deleteMedia(items) {
+  await loadMediaLib();
+  const ids = new Set(items.map((it) => it.id));
+  const keep = new Set(); for (const it of mediaLib.items) if (!ids.has(it.id)) { if (it.src) keep.add(it.src); if (it.gif) keep.add(it.gif); }
+  const srcs = [...new Set(items.flatMap((it) => [it.src, it.gif]).filter((s) => s && !keep.has(s)))];   // a file another entry still uses stays
+  mediaLib.items = mediaLib.items.filter((it) => !ids.has(it.id)); saveMediaLib();
+  markMediaGone(srcs);
+  for (const s of srcs) await Files.del(s);
+  if (doc) for (const o of objList((x) => Array.isArray(x.extra) && x.extra.some((i) => ids.has(i)))) { o.extra = o.extra.filter((i) => !ids.has(i)); changed(o); }
+  dropGoneMedia();
+  return items.length;
+}
+async function confirmDeleteMedia(items) {
+  if (!items.length) return false;
+  const one = items.length === 1;
+  const ok = await confirmModal(one ? 'Delete “' + items[0].name + '” for good?' : 'Delete ' + items.length + ' recordings and files for good?',
+    (one ? 'The file is' : 'The files are') + ' deleted from this device and can’t be brought back. Windows that show ' + (one ? 'it' : 'them') + ' go back to their live view' + (items.some((x) => x.kind === 'audio') ? '; notes that remember a moment of a deleted sound recording can’t play it any more' : '') + '.', one ? 'Delete' : 'Delete ' + items.length, true);
+  if (!ok) return false;
+  const n = await deleteMedia(items);
+  toast(n === 1 ? '“' + items[0].name + '” deleted.' : n + ' recordings and files deleted.');
+  return true;
+}
+/* the choose-and-delete bar of a list of media (tick boxes on the rows) */
+function mediaPicker(list, reopen) {
+  const pick = new Set();
+  const del = h('button', { class: 'btn small danger', disabled: true, onclick: async () => { const items = list.filter((it) => pick.has(it.id)); if (await confirmDeleteMedia(items)) reopen(); } }, svg('trash'), 'Delete chosen');
+  const all = h('button', { class: 'btn small', onclick: () => { const on = pick.size < list.length; for (const it of list) { if (on) pick.add(it.id); else pick.delete(it.id); } for (const c of bar.closest('.modal').querySelectorAll('input.mpick')) c.checked = pick.has(c.dataset.id); upd(); } }, 'Choose all');
+  const count = h('span', { class: 'hint mpick-n' });
+  const upd = () => { del.disabled = !pick.size; del.lastChild.textContent = pick.size ? 'Delete chosen (' + pick.size + ')' : 'Delete chosen'; count.textContent = pick.size ? pick.size + ' chosen' : 'Tick recordings to delete several at once'; all.textContent = pick.size === list.length && list.length ? 'Choose none' : 'Choose all'; };
+  const bar = h('div', { class: 'mpick-bar' }, count, all, del);
+  const box = (it) => { const c = h('input', { type: 'checkbox', class: 'mpick', 'data-id': it.id, 'aria-label': 'Choose “' + it.name + '”' }); c.addEventListener('change', () => { if (c.checked) pick.add(it.id); else pick.delete(it.id); upd(); }); return c; };
+  upd();
+  return { bar: list.length ? bar : null, box };
+}
 async function migrateDocMedia() {
   await loadMediaLib(); if (!doc || !cur) return;
+  dropGoneMedia();
   const known = new Set(); for (const it of mediaLib.items) { if (it.src) known.add(it.src); if (it.gif) known.add(it.gif); }
+  for (const s of mediaGoneSet()) known.add(s);      // deleted files never come back into the library
   for (const o of objList((x) => x.t === 'm3d' || x.t === 'scr')) {
     if ((o.rec || o.gif) && !known.has(o.rec || o.gif)) { const it = await libAdd(o.id, { kind: 'video', src: o.rec || null, gif: o.gif || null, dur: o.recDur || null, name: (o.name || 'Window') + ' recording' }); known.add(o.rec || o.gif); if (!o.recId) o.recId = it.id; }
     if (o.shot && !known.has(o.shot)) { await libAdd(o.id, { kind: 'shot', src: o.shot, name: (o.name || 'Window') + ' screenshot' }); known.add(o.shot); }
@@ -264,21 +324,21 @@ function mediaThumb(it) {
   else box.append(svg(it.kind === 'shot' ? 'image' : it.kind === 'audio' ? 'mic' : 'video'));
   return box;
 }
-function mediaRow(it, acts) {
+function mediaRow(it, acts, box) {
   const meta = [MEDIA_KIND_LABEL[it.kind] || 'File', it.dur ? fmtDur(it.dur / 1000) : null, it.kind === 'video' ? (it.src ? (it.gif ? 'video + GIF' : 'video') + (it.sound ? ' with sound' : '') : 'GIF') : null, new Date(it.created).toLocaleDateString()].filter(Boolean).join(' · ');
-  return h('div', { class: 'mrow' }, mediaThumb(it), h('div', { class: 'minfo' }, h('b', null, it.name), h('small', null, meta)),
-    h('div', { class: 'macts' }, acts.map((a) => h('button', { class: 'btn small' + (a.primary ? ' primary' : ''), title: a.title || null, onclick: a.fn }, a.icon ? svg(a.icon) : null, a.label))));
+  return h('div', { class: 'mrow', 'data-id': it.id }, box ? box(it) : null, mediaThumb(it), h('div', { class: 'minfo' }, h('b', null, it.name), h('small', null, meta)),
+    h('div', { class: 'macts' }, acts.map((a) => h('button', { class: 'btn small' + (a.primary ? ' primary' : '') + (a.danger ? ' del' : ''), title: a.title || null, onclick: a.fn }, a.icon ? svg(a.icon) : null, a.label))));
 }
 function mediaPlace(it) {
   const pg = tree.nodes[it.page], nb = pg ? notebookOf(pg.id) : null;
   return { nb: nb && live(nb) ? nb.name : 'Deleted notebook', page: pg && live(pg) ? pg.name : 'Deleted page', win: it.winName || 'Window' };
 }
-function groupedMedia(items, actsFor) {
+function groupedMedia(items, actsFor, box) {
   if (!items.length) return [h('p', { class: 'hint' }, 'Nothing here yet.')];
   const groups = new Map();
   for (const it of items) { const p = mediaPlace(it), key = p.nb + ' › ' + p.page + ' › ' + p.win + '|' + it.win; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(it); }
   const out = [];
-  for (const [key, list] of groups) out.push(h('div', { class: 'mgroup' }, svg('folder'), key.split('|')[0]), h('div', { class: 'mlist' }, list.map((it) => mediaRow(it, actsFor(it)))));
+  for (const [key, list] of groups) out.push(h('div', { class: 'mgroup' }, svg('folder'), key.split('|')[0]), h('div', { class: 'mlist' }, list.map((it) => mediaRow(it, actsFor(it), box))));
   return out;
 }
 function applyEntry(id, it) {
@@ -311,9 +371,13 @@ async function openWinFolder(id) {
   const mine = mediaLib.items.filter((it) => it.kind !== 'audio' && (it.win === id || extra.has(it.id)));
   const others = mediaLib.items.filter((it) => it.kind !== 'audio' && !mine.includes(it));
   let m = null;
-  const acts = (it) => [{ label: 'Show here', icon: 'eye', primary: true, fn: () => { m.close(); applyEntry(id, it); } }, { label: 'Preview', fn: () => previewMedia(it) }];
+  const reopen = () => { m.close(); openWinFolder(id); };
+  const ro = !!(cur && cur.ro);
+  const acts = (it) => [{ label: 'Show here', icon: 'eye', primary: true, fn: () => { m.close(); applyEntry(id, it); } }, { label: 'Preview', fn: () => previewMedia(it) },
+    ro ? null : { label: 'Delete', icon: 'trash', danger: true, fn: async () => { if (await confirmDeleteMedia([it])) reopen(); } }].filter(Boolean);
+  const pk = ro ? null : mediaPicker(mine, reopen);
   m = modal({ title: 'Recordings folder: ' + (o.name || 'window'), wide: true, body: [
-    h('h3', null, 'This window'), mine.length ? h('div', { class: 'mlist' }, mine.map((it) => mediaRow(it, acts(it)))) : h('p', { class: 'hint' }, 'Nothing recorded in this window yet. Right-click → Recording to make one.'),
+    h('h3', null, 'This window'), pk ? pk.bar : null, mine.length ? h('div', { class: 'mlist' }, mine.map((it) => mediaRow(it, acts(it), pk && pk.box))) : h('p', { class: 'hint' }, 'Nothing recorded in this window yet. Right-click → Recording to make one.'),
     h('h3', null, 'Add from everything else you recorded'), ...groupedMedia(others, acts)], actions: [{ label: 'Close' }] });
 }
 async function openLibrary() {
@@ -325,12 +389,13 @@ async function openLibrary() {
     return [{ label: 'Preview', icon: 'eye', fn: () => previewMedia(it) },
       pg && live(pg) ? { label: 'Go to it', fn: async () => { m.close(); await openNote(it.page); setTimeout(() => { if (it.kind === 'audio') audOpenPlayer(it); else if (doc && doc.objs[it.win]) jumpToObj(it.win); }, 300); } } : null,
       { label: 'Rename', fn: async () => { const n = await promptModal('Rename', 'Name', it.name, 'Rename'); if (n && n.trim()) { it.name = n.trim().slice(0, 80); saveMediaLib(); m.close(); openLibrary(); } } },
-      { label: 'Remove', fn: async () => { if (!(await confirmModal('Remove “' + it.name + '” from the library?', 'Windows that show it keep showing it.', 'Remove', true))) return; mediaLib.items = mediaLib.items.filter((x) => x !== it); saveMediaLib(); m.close(); openLibrary(); } }].filter(Boolean);
+      { label: 'Delete', icon: 'trash', danger: true, fn: async () => { if (await confirmDeleteMedia([it])) { m.close(); openLibrary(); } } }].filter(Boolean);
   };
   const counts = ['video', 'shot', 'file', 'audio'].map((k) => mediaLib.items.filter((x) => x.kind === k).length);
+  const pk = mediaPicker(mediaLib.items.slice(), () => { m.close(); openLibrary(); });
   m = modal({ title: 'Recordings and files', wide: true, body: [
     h('p', { class: 'hint' }, counts[0] + ' recording' + (counts[0] === 1 ? '' : 's') + ', ' + counts[1] + ' screenshot' + (counts[1] === 1 ? '' : 's') + ', ' + counts[2] + ' file' + (counts[2] === 1 ? '' : 's') + ', ' + counts[3] + ' sound recording' + (counts[3] === 1 ? '' : 's') + '. Each window has its own folder (Notebook › Page › Window); sound recordings are under Sound recordings.'),
-    ...groupedMedia(mediaLib.items, acts)], actions: [{ label: 'Close' }] });
+    pk.bar, ...groupedMedia(mediaLib.items, acts, pk.box)], actions: [{ label: 'Close' }] });
 }
 
 /* ---------- right-click sub-menus for windows ---------- */

@@ -132,6 +132,16 @@ fn file_get(app: AppHandle, name: String) -> Result<Response, String> {
     fs::read(&path).map(Response::new).map_err(|e| format!("can't read {}: {e}", path.display()))
 }
 
+/// Deletes a media file for good (a recording, screenshot or file the person deleted). A missing file is fine.
+#[tauri::command]
+fn file_del(app: AppHandle, name: String) -> Result<(), String> {
+    let path = sub(&app, "media")?.join(safe(&name)?);
+    match fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// "Save as…": shows the system's save dialog and writes the bytes there.
 /// Returns false if the person cancels. The suggested name comes URL-encoded in "x-filename".
 #[tauri::command]
@@ -391,7 +401,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            store_info, store_get, store_set, store_del, file_put, file_get, save_as, close_now, open_pad_window, word_link_start, pad_link_start, word_find, word_open
+            store_info, store_get, store_set, store_del, file_put, file_get, file_del, save_as, close_now, open_pad_window, word_link_start, pad_link_start, word_find, word_open
         ])
         .run(tauri::generate_context!())
         .expect("error while running Cortex Scribe");
