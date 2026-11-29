@@ -188,7 +188,11 @@ function blMessage(L, m) {
   else if (m.type === 'geo') { const ob = L.objs.get(m.n); if (ob) { blSetGeo(ob, m.geo); blHighlight(L); blRedraw(L); blSnapshotSoon(); } }
   else if (m.type === 'sel') { L.sel = new Set(m.sel || []); L.act = m.act || null; blHighlight(L); blRedraw(L); blRefreshBars(); }
   else if (m.type === 'frame') { L.frame = { frame: m.frame, fstart: m.fstart, fend: m.fend, playing: !!m.playing, anim: m.anim }; blRefreshBars(); if (rtab === 'blender') blRibbonFrame(); }
-  else if (m.type === 'view') { L.view = m; if (now() - L.lastSend > 400) for (const { o, v } of blWindows((x) => !!x.blFollow)) if (blLinkOf(o) === L) v.setCam(m); }
+  else if (m.type === 'panels') blPanMessage(L, m);       // Blender's panels (55_blpanels.js)
+  else if (m.type === 'view') {
+    L.view = m;
+    if (now() - L.lastSend > 400) for (const { o, v } of blWindows((x) => !!x.blFollow)) if (blLinkOf(o) === L) blFollowView(L, o, v);
+  }
 }
 /* windows not tied to a Blender yet take the first one (on pages you can change) */
 function blBindWaiting() {
@@ -207,13 +211,34 @@ let blGreyCv = null;
 function blGrey() { if (!blGreyCv) { blGreyCv = document.createElement('canvas'); blGreyCv.width = blGreyCv.height = 2; const c = blGreyCv.getContext('2d'); c.fillStyle = '#3d3d3d'; c.fillRect(0, 0, 2, 2); } return blGreyCv; }
 /* does this window show Blender's picture? (not when it shows only some objects or moves them apart) */
 function blPortalFits(o) { const r = blRoot(o); return !!r && !(Array.isArray(r.bl.only) && r.bl.only.length) && !r.bl.arr; }
+/* the Blender camera a window looks through: its own (blCam), or the scene's camera while it follows Blender's view
+   and Blender looks through that camera (number pad 0 in Blender) */
+function blCamOf(o, L) {
+  if (!o || !L) return null;
+  if (o.blCam && L.objs.has(o.blCam)) return o.blCam;
+  if (o.blFollow && L.view && L.view.persp === 'CAMERA' && L.view.camera && L.objs.has(L.view.camera)) return L.view.camera;
+  return null;
+}
+/* Blender's 3D View's angle of view for a window of this shape: its lens (50 mm unless changed in Blender's View
+   panel) on a 72 mm wide sensor fitted to the longer side, like Blender */
+function blViewFov(L, aspect) {
+  const lens = (L && ((L.view && L.view.lens) || (L.info && L.info.lens))) || 50, long = 2 * Math.atan(36 / lens);
+  return (aspect >= 1 ? 2 * Math.atan(Math.tan(long / 2) / aspect) : long) * 180 / Math.PI;
+}
+const blOrthoWidth = (L, dist) => dist * 72 / ((L && ((L.view && L.view.lens) || (L.info && L.info.lens))) || 50);     // Blender's flat view: how wide the longer side is
+function blFovFor(id, W, H) {
+  const o = doc && doc.objs[id], L = blLinkOf(o); if (!blRoot(o)) return 0;
+  const cam = blCamOf(o, L), ob = cam && L.objs.get(cam);
+  return ob ? blCamFovy(ob, W / H) : blViewFov(L, W / H);
+}
 function blPortal(win, id, v, W, H, peek) {
   const o = doc && doc.objs[id], L = blLinkOf(o);
   if (!blIsOn(L) || !L.conn || !L.info || !L.info.portal || !blPortalFits(o) || !v.st.tgt) return null;
   BL.views.set(win, { v, port: L.port });
   const p = L.pics.get(win);
   if (!peek) {
-    const req = o.blCam && L.objs.has(o.blCam) ? { blcam: o.blCam } : { cam: { th: +v.st.th.toFixed(5), ph: +v.st.ph.toFixed(5), dist: +v.st.dist.toFixed(5), tgt: [v.st.tgt.x, v.st.tgt.y, v.st.tgt.z].map((x) => +x.toFixed(5)), fov: v.st.fov > 1 && v.st.fov < 170 ? v.st.fov : 40 } };
+    const camName = blCamOf(o, L);
+    const req = camName ? { blcam: camName } : { cam: { th: +v.st.th.toFixed(5), ph: +v.st.ph.toFixed(5), dist: +v.st.dist.toFixed(5), tgt: [v.st.tgt.x, v.st.tgt.y, v.st.tgt.z].map((x) => +x.toFixed(5)), fov: v.st.fov > 1 && v.st.fov < 170 ? +v.st.fov.toFixed(4) : 40, ...(v.st.ortho > 0 ? { ortho: +v.st.ortho.toFixed(5) } : {}) } };
     req.w = W; req.h = H; if (o.xray) req.xray = true;
     const key = JSON.stringify(req);
     let s = L.sent.get(win);
@@ -424,17 +449,19 @@ function blToolDown(id, e, v) {
   };
 }
 /* the window's view turned by hand: send it to Blender (Follow Blender's view) or move the Blender camera it looks through */
-function blTurned(id, v) {
+function blTurned(id, v, spin) {
   const o = doc && doc.objs[id], L = blLinkOf(o); if (!blRoot(o) || !blIsOn(L) || !v.st.tgt) return;
+  if (v.st.autoOrtho && !spin) { v.st.ortho = 0; v.st.autoOrtho = false; v.draw(); }      // Blender's Auto Perspective
   const orbit = { th: v.st.th, ph: v.st.ph, dist: v.st.dist, tgt: [v.st.tgt.x, v.st.tgt.y, v.st.tgt.z] };
   let msg;
-  if (o.blCam && L.objs.has(o.blCam)) {
-    const m = blCamMatrix(orbit), ob = L.objs.get(o.blCam);
-    blSetMatrix(ob, m); L.dragging = new Set([o.blCam]); L.dragUntil = now() + 600;
-    msg = { type: 'xform', objs: [[o.blCam, m]], undo: false };
-    clearTimeout(L.camUndo); L.camUndo = setTimeout(() => { const x = L.objs.get(o.blCam); if (x) blSend(L, { type: 'xform', objs: [[o.blCam, x.e.m]], undo: true }); }, 700);
+  const cam = blCamOf(o, L);
+  if (cam) {
+    const m = blCamMatrix(orbit), ob = L.objs.get(cam);
+    blSetMatrix(ob, m); L.dragging = new Set([cam]); L.dragUntil = now() + 600;
+    msg = { type: 'xform', objs: [[cam, m]], undo: false };
+    clearTimeout(L.camUndo); L.camUndo = setTimeout(() => { const x = L.objs.get(cam); if (x) blSend(L, { type: 'xform', objs: [[cam, x.e.m]], undo: true }); }, 700);
     blRedraw(L);
-  } else if (o.blFollow) msg = { type: 'view', ...orbit };
+  } else if (o.blFollow) msg = { type: 'view', ...orbit, persp: v.st.ortho > 0 ? 'ORTHO' : 'PERSP' };
   if (!msg) return;
   // at most every 50 ms, and always the last one
   L.turnMsg = msg; L.lastSend = now();
@@ -461,7 +488,8 @@ function blCamOrbit(L, ob, aspect) {
   const fwd = back.clone().negate(), c = blSceneCenter(L);
   let d = c.clone().sub(eye).dot(fwd); if (!(d > 0.3)) d = 5;
   const tgt = eye.clone().add(fwd.clone().multiplyScalar(d));
-  return { th: Math.atan2(back.x, back.z), ph: Math.acos(clamp(back.y, -1, 1)), dist: d, tgt: [tgt.x, tgt.y, tgt.z], fov: blCamFovy(ob, aspect || 16 / 9) };
+  const c0 = ob.e.cam || {}, wide = aspect || 16 / 9;
+  return { th: Math.atan2(back.x, back.z), ph: Math.acos(clamp(back.y, -1, 1)), dist: d, tgt: [tgt.x, tgt.y, tgt.z], fov: blCamFovy(ob, wide), ortho: c0.ortho && c0.os > 0 ? (c0.fit === 'VERTICAL' && wide >= 1 ? c0.os * wide : c0.os) : 0 };
 }
 function blCamMatrix(orbit) {      // the other way: a camera at the orbit's eye looking at its target (matrix as the add-on expects it)
   const T = V3.T, tgt = new T.Vector3(...orbit.tgt);
@@ -480,6 +508,14 @@ function blCamsFollow() {
     const L = blLinkOf(o), ob = L && L.objs.get(o.blCam);
     if (ob && !(now() < L.dragUntil && L.dragging.has(o.blCam))) v.setCam(blCamOrbit(L, ob, blAspect(v)));
   }
+  for (const { o, v } of blWindows((x) => !!x.blFollow && !x.blCam)) { const L = blLinkOf(o), c = blCamOf(o, L), ob = c && L.objs.get(c); if (ob && !(now() < L.dragUntil && L.dragging.has(c))) v.setCam(blCamOrbit(L, ob, blAspect(v))); }
+}
+/* a window that follows Blender's view takes it as it is: turned, flat (orthographic) or through the scene's camera */
+function blFollowView(L, o, v) {
+  const m = L.view; if (!m) return;
+  const cam = blCamOf(o, L), ob = cam && L.objs.get(cam);
+  if (ob) { v.setCam(blCamOrbit(L, ob, blAspect(v))); return; }
+  v.setCam({ ...m, fov: 0, ortho: m.persp === 'ORTHO' ? blOrthoWidth(L, m.dist) : 0 });
 }
 function blLookThrough(id, cam) {
   const o = doc && doc.objs[id]; if (!o || cur.ro) return;
@@ -502,9 +538,38 @@ function blFollow(id, on) {
   const o = doc && doc.objs[id], L = blLinkOf(o); if (!o || cur.ro) return;
   if (on) { o.blFollow = true; delete o.blCam; } else delete o.blFollow;
   changed(o); saveDoc('main');
-  if (on && L && L.view) { const v = w3View(id); if (v) v.setCam(L.view); }
+  if (on && L && L.view) { const v = w3View(id); if (v) blFollowView(L, o, v); }
   if (on && L && !L.view) toast('This window follows Blender’s view as soon as Blender shows a 3D View. Turning this window turns Blender’s view too.');
   blRefreshBars();
+}
+/* Blender's number pad: 1 front, 3 right, 7 top (Ctrl: the other side), 9 the opposite side, 5 flat ↔ perspective,
+   0 through the scene's camera. Like Blender's Auto Perspective, 1 / 3 / 7 look flat until the view is turned. */
+function blNumView(id, n, ctrl) {
+  const o = doc && doc.objs[id], v = w3View(id), L = blLinkOf(o); if (!o || !v || !v.st.tgt) return;
+  if (n === 0) { const c = L && L.info && L.info.camera; if (!c) { toast('This Blender scene has no camera.'); return; } blLookThrough(id, o.blCam === c ? null : c); return; }
+  if (o.blCam) blLookThrough(id, null);
+  const st = v.st, T = (th, ph) => ({ th, ph, dist: st.dist, tgt: [st.tgt.x, st.tgt.y, st.tgt.z] });
+  let c;
+  if (n === 1) c = T(ctrl ? Math.PI : 0, Math.PI / 2);
+  else if (n === 3) c = T(ctrl ? -Math.PI / 2 : Math.PI / 2, Math.PI / 2);
+  else if (n === 7) c = T(0, ctrl ? Math.PI - 0.0001 : 0.0001);
+  else if (n === 9) c = T(st.th + Math.PI, Math.PI - st.ph);
+  else if (n === 5) { st.ortho = st.ortho > 0 ? 0 : blOrthoWidth(L, st.dist); st.autoOrtho = false; v.draw(); blTurned(id, v, true); blRefreshBars(); return; }
+  if (!c) return;
+  const flat = n === 9 ? st.ortho > 0 : true;
+  v.setCam({ ...c, ortho: flat ? blOrthoWidth(L, st.dist) : 0 }); st.autoOrtho = flat && n !== 9 ? true : st.autoOrtho;
+  blTurned(id, v, true); blRefreshBars();
+}
+/* a camera-angle window of a Blender window: a new camera in Blender at this window's angle, and a window looking
+   through it (both ways: turn the window and the camera moves; move the camera in Blender and the window follows) */
+async function blNewCamWindow(id) {
+  const o = doc && doc.objs[id], v = w3View(id), L = blLinkOf(o); if (!o || !v || !v.st.tgt || cur.ro) return;
+  if (!blIsOn(L)) { newCameraWindow(id); return; }
+  const orbit = { th: v.st.th + Math.PI / 2, ph: v.st.ph, dist: v.st.dist, tgt: [v.st.tgt.x, v.st.tgt.y, v.st.tgt.z] };
+  const a = blAspect(v), fovy = blViewFov(L, a) * Math.PI / 180, fovx = 2 * Math.atan(Math.tan(fovy / 2) * a);
+  const lens = Math.max(1, 18 / Math.tan((a >= 1 ? fovx : fovy) / 2));       // Blender's camera (36 mm sensor, Auto) showing the same
+  let r; try { r = await blAsk(L, { type: 'add', kind: 'camera', m: blCamMatrix(orbit), lens, name: 'Cortex camera' }); } catch (e) { toast(e.message); return; }
+  blCamWindow(id, r.name);
 }
 async function blViewToBlender(id) {
   const v = w3View(id), L = blLinkFor(id); if (!v || !v.st.tgt) return;
@@ -631,29 +696,42 @@ function blDecorate(el) {
   const del = tb('trash', 'Delete the chosen objects in Blender', () => blDelete(L()));
   const cams = tb('video', 'Blender’s cameras: look through one, or a window for each', (e) => openMenu(e.currentTarget, blCamItems(id())));
   const fol = tb('eye', 'Follow Blender’s view (both ways)', () => { const o = doc.objs[id()]; if (o) blFollow(id(), !o.blFollow); });
+  const pans = tb('sliders', 'Blender’s panels: Object, Modifiers, Material, Render… (N)', () => blPanToggle(id()));
   const play = tb('play', 'Play the animation', () => blPlay(L()));
   const slider = h('input', { type: 'range', class: 'bl-frame', min: 1, max: 250, value: 1, 'aria-label': 'Animation frame' });
   slider.addEventListener('input', () => blFrame(L(), +slider.value));
   const fr = h('span', { class: 'bl-fr' });
   const connect = h('button', { class: 'btn small primary bl-conn', onclick: () => { prefs.set('blenderUsed', true); if (blState() === 'code' || !prefs.get('blenderCode', '')) { rtab = 'blender'; prefs.set('rtab', 'blender'); buildRibbonTabs(); renderRibbon(); setTimeout(() => { const i = $('#blCode'); if (i) i.focus(); }, 50); } else blConnect(true); } }, 'Connect');
   const top = h('div', { class: 'bl-row' }, h('span', { class: 'bl-dot' }), status, which, connect);
-  const edit = h('div', { class: 'bl-row bl-tools' }, tools, add, col, del, cams, fol);
+  const edit = h('div', { class: 'bl-row bl-tools' }, tools, add, col, del, cams, fol, pans);
   const anim = h('div', { class: 'bl-row bl-anim' }, play, slider, fr);
   const bar = stop(h('div', { class: 'bl-bar', hidden: true }, top, edit, anim));
   w.body.append(bar);
-  w.bl = { bar, status, which, connect, tools, edit, anim, play, slider, fr, fol, cams, col, del, add };
+  w.bl = { bar, status, which, connect, tools, edit, anim, play, slider, fr, fol, cams, col, del, add, pans };
+  blPanMount(el);
   // G / R / S / Esc while the pointer is over a Blender window (like Blender)
   el.addEventListener('pointerenter', () => { BL.hover = id(); });
   el.addEventListener('pointerleave', () => { if (BL.hover === id()) BL.hover = null; });
 }
+/* Blender's keys while the pointer is over a Blender window: G / R / S / Esc (tools), N (panels), X or Delete
+   (delete), Shift + D (duplicate), H (hide), Alt + H (show all), A (choose all), Alt + A (choose nothing), the number
+   pad's 1 / 3 / 7 (front, right, top; with Ctrl the other side), 5 (back to the window's own view) and 0 (the scene's camera) */
 document.addEventListener('keydown', (e) => {
-  if (!BL.hover || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!BL.hover || e.ctrlKey && !/^Numpad/.test(e.code) || e.metaKey) return;
   const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-  const o = doc && doc.objs[BL.hover]; if (!blRoot(o) || (cur && cur.ro)) return;
-  const k = { g: 'move', r: 'turn', s: 'size', escape: 'view' }[e.key.toLowerCase()]; if (!k) return;
-  e.preventDefault(); e.stopPropagation(); blSetTool(BL.hover, k);
+  const id = BL.hover, o = doc && doc.objs[id]; if (!blRoot(o) || (cur && cur.ro)) return;
+  const L = blLinkOf(o), key = e.key.toLowerCase(), go = (fn) => { e.preventDefault(); e.stopPropagation(); fn(); };
+  if (!e.altKey && !e.shiftKey) { const k = { g: 'move', r: 'turn', s: 'size', escape: 'view' }[key]; if (k) return go(() => blSetTool(id, k)); }
+  if (key === 'n' && !e.altKey && !e.shiftKey) return go(() => blPanToggle(id));
+  if (!blIsOn(L)) return;
+  if ((key === 'x' || key === 'delete') && !e.altKey && !e.shiftKey) return go(() => blDelete(L));
+  if (key === 'd' && e.shiftKey && !e.altKey) return go(() => blDuplicate(L));
+  if (key === 'h' && !e.shiftKey) return go(() => (e.altKey ? blDo(L, { type: 'showall' }, 'Everything is shown again.') : blHide(L)));
+  if (key === 'a' && !e.shiftKey) return go(() => blSelectAll(L, !e.altKey));
+  const np = /^Numpad([013579])$/.exec(e.code);
+  if (np) return go(() => blNumView(id, +np[1], e.ctrlKey));
 }, true);
-function blWindowReady(el, id) { const o = doc && doc.objs[id]; if (blRoot(o)) { blConnect(); blCamsFollow(); const L = blLinkOf(o); if (o.blFollow && L && L.view) el._w3.view.setCam(L.view); } }
+function blWindowReady(el, id) { const o = doc && doc.objs[id]; if (blRoot(o)) { blConnect(); blCamsFollow(); const L = blLinkOf(o); if (o.blFollow && L && L.view) blFollowView(L, o, el._w3.view); } }
 /* the 3D view's settings for a Blender window (also for its expanded view): Blender's picture, clicking, the tools */
 function blViewOpts(idf, x) {
   return {
@@ -661,7 +739,10 @@ function blViewOpts(idf, x) {
     toolDown: (e, v) => blToolDown(idf(), e, v),
     onClick: (e, v) => blClick(idf(), e, v),
     onTurned: (v) => blTurned(idf(), v),
+    onSpin: (v) => blTurned(idf(), v, true),      // spinning: a camera it looks through circles in Blender, a followed view turns in Blender
+    fov: (v, W, H) => blFovFor(idf(), W, H),
     portal: (v, W, H, peek) => blPortal(blWinKey(idf(), x), idf(), v, W, H, peek),
+    onDestroy: () => setTimeout(blPanSync, 0),
   };
 }
 function blUpdateWindow(el, o, showLive, live) {
@@ -693,6 +774,7 @@ function blBar(el, o) {
   const t = blTool(el.dataset.id);
   for (const x of b.tools.children) x.setAttribute('aria-pressed', String(x.dataset.tool === t));
   b.fol.setAttribute('aria-pressed', String(!!o.blFollow));
+  b.pans.setAttribute('aria-pressed', String(blPanOn(o)));
   b.cams.hidden = !blCameras(L).length;
   const f = on && L.frame, anim = !!f && f.fend > f.fstart && f.anim !== false;      // anim: the scene has animation (older add-ons don't say)
   b.anim.hidden = !anim;
@@ -702,37 +784,47 @@ function blBar(el, o) {
 function blRefreshBars() { for (const { o, el } of blWindows()) blBar(el, o); }
 function blCamItems(id) {
   const o = doc && doc.objs[id], cams = blCameras(blLinkOf(o));
-  if (!cams.length) return [{ label: 'This Blender scene has no cameras (Blender: Add → Camera)', header: true }];
+  if (!cams.length) return [{ label: 'This Blender scene has no cameras yet', header: true }, { label: 'A new camera in Blender at this angle (and its window)', icon: 'plus', fn: () => blNewCamWindow(id) }];
   return [{ label: 'Look through', header: true },
     ...cams.map((c) => ({ label: c, checked: !!(o && o.blCam === c), fn: () => blLookThrough(id, o && o.blCam === c ? null : c) })),
     { label: 'My own view (not a camera)', checked: !(o && o.blCam), fn: () => blLookThrough(id, null) },
     { sep: true }, { label: 'A window for a camera', header: true },
     ...cams.map((c) => ({ label: 'New window: ' + c, icon: 'cube', fn: () => blCamWindow(id, c) })),
-    { label: 'A window for every camera', icon: 'grid', fn: () => { for (const c of cams) blCamWindow(id, c); } }];
+    { label: 'A window for every camera', icon: 'grid', fn: () => { for (const c of cams) blCamWindow(id, c); } },
+    { label: 'A new camera in Blender at this angle (and its window)', icon: 'plus', fn: () => blNewCamWindow(id) }];
 }
 
-/* ---- the right-click menu of a Blender window (before the 3D window's own items) ---- */
+/* ---- the right-click menu of a Blender window (before the 3D window's own items): the things you do. The on/off
+   choices (which Blender, look through, follow, panels, shading, arranging, spin, X-ray…) are in ⚙ Settings ---- */
 function blMenuItems(o) {
-  const id = o.id, L = blLinkOf(o), on = blIsOn(L), many = blOnList().length, items = [{ label: 'Blender window: ' + (o.name || 'Blender'), header: true }];
+  const id = o.id, L = blLinkOf(o), on = blIsOn(L), items = [{ label: 'Blender window: ' + (o.name || 'Blender'), header: true }];
   if (cur.ro) return items;
-  const which = { label: 'Which Blender' + (on ? ': ' + blLabel(L) : ''), icon: 'cube', sub: () => blWhichItems(id) };
-  if (!on) return [...items, ...(many ? [which] : []), { label: BlenderBridge.available ? 'Connect to Blender' : 'Blender works in the desktop app and the browser version', icon: 'link', fn: () => { if (BlenderBridge.available) { prefs.set('blenderUsed', true); blConnect(true); } } }, { label: 'How to set it up', icon: 'info', fn: blHelp }, { sep: true }];
-  const nsel = blSelNames(L).length;
-  if (many > 1) items.push(which);
+  items.push({ label: 'Settings… (Blender, view, spin, what it shows)', icon: 'cog', fn: () => winSettingsFor(id, findObjEl(id) || pointAnchor(innerWidth / 2, innerHeight / 3)) });
+  if (!on) return [...items, { label: BlenderBridge.available ? 'Connect to Blender' : 'Blender works in the desktop app and the browser version', icon: 'link', fn: () => { if (BlenderBridge.available) { prefs.set('blenderUsed', true); blConnect(true); } } }, { label: 'How to set it up', icon: 'info', fn: blHelp }, { sep: true }];
+  const n = blSelNames(L), nsel = n.length;
   items.push(
+    { label: blPanOn(o) ? 'Hide Blender’s panels (N)' : 'Blender’s panels: Object, Modifiers, Material… (N)', icon: 'sliders', fn: () => blPanToggle(id) },
     { label: 'Tool', icon: 'pointer', sub: () => [['view', 'Look around (Esc)'], ['move', 'Move (G)'], ['turn', 'Turn (R)'], ['size', 'Size (S)']].map(([k, l]) => ({ label: l, checked: blTool(id) === k, fn: () => blSetTool(id, k) })) },
     { label: 'Add an object', icon: 'plus', sub: () => BL_ADD.map(([k, l]) => ({ label: l, fn: () => blAdd(L, k) })) },
-    { label: nsel ? 'Chosen: ' + (nsel === 1 ? '“' + blSelNames(L)[0] + '”' : nsel + ' objects') : 'Chosen: nothing (click an object)', header: true },
-    { label: 'Colour…', icon: 'palette', fn: () => blColor(L, pointAnchor(innerWidth / 2, innerHeight / 3)) },
-    { label: 'Duplicate', icon: 'dup', fn: () => blDuplicate(L) },
-    { label: 'Rename…', icon: 'edit', fn: () => blRename(L) },
-    { label: 'Hide', icon: 'eye', fn: () => blHide(L) },
-    { label: 'Delete in Blender', icon: 'trash', danger: true, fn: () => blDelete(L) },
-    { label: 'Show all hidden objects', icon: 'eye', fn: () => blDo(L, { type: 'showall' }, 'Everything is shown again.') },
-    { sep: true },
+    { label: nsel ? 'Chosen: ' + (nsel === 1 ? '“' + n[0] + '”' : nsel + ' objects') : 'Chosen objects (click one first)', icon: 'pointer', sub: () => [
+      { label: 'Colour…', icon: 'palette', fn: () => blColor(L, pointAnchor(innerWidth / 2, innerHeight / 3)) },
+      { label: 'Duplicate (Shift + D)', icon: 'dup', fn: () => blDuplicate(L) },
+      { label: 'Rename…', icon: 'edit', fn: () => blRename(L) },
+      { label: 'Hide (H)', icon: 'eye', fn: () => blHide(L) },
+      { label: 'Delete in Blender (X)', icon: 'trash', danger: true, fn: () => blDelete(L) },
+      { sep: true },
+      { label: 'Choose all (A)', icon: 'check', fn: () => blSelectAll(L, true) },
+      { label: 'Choose nothing (Alt + A)', icon: 'close', fn: () => blSelectAll(L, false) },
+      { label: 'Show all hidden objects (Alt + H)', icon: 'eye', fn: () => blDo(L, { type: 'showall' }, 'Everything is shown again.') }] },
+    { label: 'View from', icon: 'eye', sub: () => [
+      { label: 'Front (number pad 1)', fn: () => blNumView(id, 1) }, { label: 'Right (3)', fn: () => blNumView(id, 3) }, { label: 'Top (7)', fn: () => blNumView(id, 7) },
+      { label: 'Back (Ctrl + 1)', fn: () => blNumView(id, 1, true) }, { label: 'Left (Ctrl + 3)', fn: () => blNumView(id, 3, true) }, { label: 'Bottom (Ctrl + 7)', fn: () => blNumView(id, 7, true) },
+      { sep: true },
+      { label: 'Flat ⇄ perspective (5)', checked: !!(w3View(id) && w3View(id).st.ortho > 0), fn: () => blNumView(id, 5) },
+      { label: 'Through the scene’s camera (0)', checked: !!(L.info && o.blCam && o.blCam === L.info.camera), fn: () => blNumView(id, 0) },
+      { sep: true },
+      { label: 'Show this view in Blender', icon: 'eye', fn: () => blViewToBlender(id) }] },
     { label: 'Blender’s cameras', icon: 'video', sub: () => blCamItems(id) },
-    { label: 'Follow Blender’s view (both ways)', checked: !!o.blFollow, fn: () => blFollow(id, !o.blFollow) },
-    { label: 'Show this view in Blender', icon: 'eye', fn: () => blViewToBlender(id) },
     { label: 'Render a picture onto the page', icon: 'image', sub: () => [{ label: 'Quick (half size)', fn: () => blRender(L, 'quick', id) }, { label: 'Full quality', fn: () => blRender(L, 'full', id) }] });
   if (L.frame && L.frame.fend > L.frame.fstart && L.frame.anim !== false) items.push({ label: 'Animation', icon: 'play', sub: () => [{ label: L.frame.playing ? 'Pause' : 'Play', fn: () => blPlay(L) }, { label: 'First frame', fn: () => blFrame(L, L.frame.fstart) }, { label: 'Last frame', fn: () => blFrame(L, L.frame.fend) }] });
   items.push({ label: 'Undo in Blender', icon: 'undo', fn: () => blUndo(L, false) }, { label: 'Redo in Blender', icon: 'redo', fn: () => blUndo(L, true) },
@@ -740,20 +832,19 @@ function blMenuItems(o) {
     { sep: true });
   return items;
 }
-/* Pieces for a Blender window: arrange the objects (in this window only), X-ray, a window per object */
+/* windows for Blender's objects (arranging them and X-ray are in ⚙ Settings) */
 function blPiecesItems(o) {
   const r = blRoot(o) || o, L = blLinkOf(o), objs = L ? [...L.objs.values()].filter((x) => x.meshes.length && x.e.vis).map((x) => x.e.n) : [];
-  const arr = (k) => { const ob = doc.objs[r.id]; ob.bl = { ...(ob.bl || {}), arr: k || undefined }; if (!k) delete ob.bl.arr; changed(ob); view.renderAll(); saveDoc('main'); };
   return [
-    { label: 'See inside (X-ray)', checked: !!o.xray, fn: () => setOpt(o, 'xray', !o.xray) },
-    { label: 'Arrange the objects (here only; Blender keeps them where they are)', icon: 'grid', sub: () => [
-      { label: 'Exploded view', checked: (r.bl || {}).arr === 'explode', fn: () => arr('explode') },
-      { label: 'In a row', checked: (r.bl || {}).arr === 'row', fn: () => arr('row') },
-      { label: 'In a grid', checked: (r.bl || {}).arr === 'grid', fn: () => arr('grid') },
-      { label: 'Put back together', checked: !(r.bl || {}).arr, fn: () => arr(null) }] },
     { label: 'A 3D window for every object' + (objs.length ? ' (' + objs.length + ')' : ''), icon: 'cube', fn: () => blObjWindows(r.id, objs) },
     { label: 'A 3D window for the chosen objects', icon: 'blocks', fn: () => { const n = blNeedSel(L); if (n) blObjWindows(r.id, [n]); } },
   ];
+}
+/* Blender's shading (its own 3D View's: the windows show what it shows) */
+function blShading(L, mode) {
+  if (!blIsOn(L)) return;
+  blSend(L, { type: 'shading', mode });
+  if (L.view) L.view.shading = mode; if (L.info) L.info.shading = mode;
 }
 /* windows that show only some objects (live, from the same Blender): one per object, or one for a list of names */
 function blObjWindows(id, groups) {
@@ -870,11 +961,17 @@ function blSendItems(anchor) {
   return out.length ? out : [{ label: 'No 3D models yet: make one with the pad’s 3D button or the 3D studio', header: true }];
 }
 /* something about the links changed: the ribbon, the bars and the windows (only when it shows) */
+function blSelectAll(L, on) {
+  const names = on ? [...L.objs.values()].filter((ob) => ob.e.vis).map((ob) => ob.e.n) : [];
+  L.sel = new Set(names); L.act = names.includes(L.act) ? L.act : names[0] || null;
+  blSend(L, { type: 'select', names, mode: 'set' }); blHighlight(L); blRedraw(L); blRefreshBars();
+}
 function blRefresh() {
   const sig = blState() + '|' + BL.err + '|' + blList().map((L) => L.port + L.state + blFile(L) + (L.info && L.info.portal)).join(',');
   if (sig !== BL.sig) { BL.sig = sig; if (rtab === 'blender' && cur && !secOpen) renderRibbon(); }
   blRefreshBars();
   for (const { el, o } of blWindows()) update3DWindow(el, doc.objs[o.id]);
+  blPanSync(); blPanRefresh();
 }
 
 /* ---- the add-on, downloadable from the app (the build puts blender-addon/ in here), as a zip Blender installs ---- */
@@ -909,6 +1006,7 @@ function blHelp() {
       h('li', null, h('b', null, 'In Blender: '), 'press N in the 3D View → the ', h('b', null, 'Cortex Scribe'), ' tab shows a 6-digit code (the link starts by itself when Blender opens).'),
       h('li', null, h('b', null, 'Here: '), 'Blender tab → Connect → type the code. It is remembered for next time.'),
       h('li', null, h('b', null, 'Then: '), h('b', null, 'Blender window'), ' puts the scene on the page. Click an object to choose it (Shift + click for more), then Move (G), Turn (R) or Size (S) and drag. Right-click for everything else.'),
+      h('li', null, h('b', null, 'Editing like in Blender: '), 'the window’s ', h('b', null, 'Panels'), ' button (or N over the window) shows Blender’s own panels: Object, Modifiers, Mesh, Material, Physics, Scene, World, Render, Output. Over the window Blender’s keys work too: G / R / S, X (delete), Shift + D, H, Alt + H, A, and the number pad (1 front, 3 right, 7 top, 5 flat, 0 camera). ⚙ in the window’s title bar has its settings (which Blender, camera, follow, shading, spin, X-ray).'),
       h('li', null, h('b', null, 'Several Blenders: '), 'open them all (each with the add-on): they are found by themselves and share the code. A new Blender window asks which one; ', h('b', null, 'Which Blender'), ' in the window’s bar or right-click menu changes it. Windows on different pages can show the same Blender.')),
     h('p', { class: 'hint' }, 'Keep Blender open (not minimised): it draws the windows’ pictures while its 3D View is on screen. Otherwise the window shows a simple copy until Blender draws again. The link only works on this computer, and only with the code. Your Blender file is changed only by what you do (Undo in Blender takes it back).')],
     actions: [{ label: 'Get the add-on', fn: () => { blDownloadAddon(); return false; } }, { label: 'Close', kind: 'primary' }] });

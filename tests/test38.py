@@ -181,6 +181,73 @@ async def main():
             print('expanded view shows Blender’s picture:', ex, '| screenshot is Blender’s picture (corner):', cap)
             must['expanded and screenshot'] = ex and all(abs(x - 61) < 14 for x in cap)
 
+            # 6b. lined up with Blender: Blender's own angle of view (its 3D View's 50 mm lens), ⚙ Settings → View from Front
+            # (flat like Blender's number pad), the number pad over the window, following Blender's view while Blender looks
+            # through its camera, spinning while following turns Blender's view, Blender's shading, and Blender's panels
+            fv = await pg.evaluate("(() => { const c = __csBlender.cam('%s'), cv = document.querySelector('.obj-m3d[data-id=\"%s\"] canvas.v3-canvas'); const a = cv.clientWidth / cv.clientHeight; return [c.fov, 2 * Math.atan(36 / (50 * a)) * 180 / Math.PI]; })()" % (w1, w1))
+            print('angle of view like Blender’s 3D View:', [round(x, 2) for x in fv])
+            must['Blender’s angle of view'] = abs(fv[0] - fv[1]) < 0.05
+            await pg.click('.obj-m3d[data-id="%s"] .w3-cog' % w1); await pg.click('.winset .chip:has-text("Front")')
+            front = await until(pg, "(() => { const d = __csBlender.drawn('%s'); return d && d.req.cam && Math.abs(d.req.cam.th) < 1e-3 && Math.abs(d.req.cam.ph - Math.PI / 2) < 1e-3 && d.req.cam.ortho > 0 && d.got === d.n; })()" % w1, 15)
+            await pg.keyboard.press('Escape')
+            box = await (await pg.query_selector('.obj-m3d[data-id="%s"] canvas.v3-canvas' % w1)).bounding_box()
+            await pg.mouse.move(box['x'] + box['width'] * 0.3, box['y'] + box['height'] * 0.7); await pg.keyboard.press('Numpad7')
+            top = await until(pg, "(() => { const d = __csBlender.drawn('%s'); return d && d.req.cam && d.req.cam.ph < 0.02 && d.got === d.n; })()" % w1, 15)
+            await pg.keyboard.press('Numpad5')
+            persp = await until(pg, "(() => { const d = __csBlender.drawn('%s'); return d && d.req.cam && !d.req.cam.ortho; })()" % w1, 5)
+            await shot(pg, 'bl38_4_top.png')
+            print('View from Front (flat, Blender drew it):', front, '| number pad 7 = top:', top, '| 5 = perspective again:', persp)
+            must['views like Blender’s number pad'] = front and top and persp
+            await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Follow"]' % w1)
+            b1.ex("a = [a for a in bpy.context.screen.areas if a.type == 'VIEW_3D'][0]; a.spaces.active.region_3d.view_perspective = 'CAMERA'; a.tag_redraw()")
+            camf = await until(pg, "(() => { const d = __csBlender.drawn('%s'); return d && d.req.blcam === 'Camera' && d.got === d.n; })()" % w1, 15)
+            b1.ex("a = [a for a in bpy.context.screen.areas if a.type == 'VIEW_3D'][0]; a.spaces.active.region_3d.view_perspective = 'PERSP'; a.tag_redraw()")
+            back3d = await until(pg, "(() => { const d = __csBlender.drawn('%s'); return d && d.req.cam && !d.req.blcam; })()" % w1, 10)
+            q0 = b1.ev("list([a for a in bpy.context.screen.areas if a.type == 'VIEW_3D'][0].spaces.active.region_3d.view_rotation)")
+            await pg.click('.obj-m3d[data-id="%s"] .w3-cog' % w1); await pg.click('.winset label.set-check:has-text("Spin")'); await pg.keyboard.press('Escape')
+            await pg.wait_for_timeout(1500)
+            q1 = b1.ev("list([a for a in bpy.context.screen.areas if a.type == 'VIEW_3D'][0].spaces.active.region_3d.view_rotation)")
+            await pg.click('.obj-m3d[data-id="%s"] .w3-cog' % w1); await pg.click('.winset label.set-check:has-text("Spin")'); await pg.click('.winset label.set-check:has-text("Follow")'); await pg.keyboard.press('Escape')
+            spun = sum(abs(a - b) for a, b in zip(q0, q1)) > 0.02
+            print('following Blender’s view through its camera:', camf, '| back to 3D:', back3d, '| spinning turns Blender’s view too:', spun)
+            must['follow and spin with Blender'] = camf and back3d and spun
+            await pg.click('.obj-m3d[data-id="%s"] .w3-cog' % w1); await pg.click('.winset .chip:has-text("Wireframe")')
+            wire = await until(pg, "true") and b1.ev("[a.spaces.active.shading.type for a in bpy.context.screen.areas if a.type == 'VIEW_3D'] == ['WIREFRAME']")
+            await pg.wait_for_timeout(1500); wpx = await pg.evaluate(PIX, w1)
+            await pg.click('.winset .chip:has-text("Solid")'); await pg.keyboard.press('Escape')
+            print('Blender’s shading from the settings: wireframe in Blender:', wire, '| the picture (orange outline still there):', wpx and wpx['orange'])
+            must['Blender’s shading'] = wire
+            # a new camera-angle window: a camera in Blender, and Blender draws the window through it
+            box = await (await pg.query_selector('.obj-m3d[data-id="%s"] canvas.v3-canvas' % w1)).bounding_box()
+            await pg.mouse.click(box['x'] + 30, box['y'] + box['height'] - 30, button='right'); await pg.click('.menu button:has-text("New camera angle window")')
+            newcam = await until(pg, "[...document.querySelectorAll('.obj-m3d')].some(e => /camera “Cortex camera”/.test((e.querySelector('.bl-st') || {}).innerText || ''))", 15)
+            cw = await pg.evaluate("[...document.querySelectorAll('.obj-m3d')].find(e => /camera “Cortex camera”/.test((e.querySelector('.bl-st') || {}).innerText || '')).dataset.id") if newcam else None
+            cwd = cw and await until(pg, "(() => { const d = __csBlender.drawn('%s'); return d && d.req.blcam === 'Cortex camera' && d.got === d.n; })()" % cw, 20)
+            incam = b1.ev("'Cortex camera' in bpy.data.objects and bpy.data.objects['Cortex camera'].type == 'CAMERA'")
+            print('new camera-angle window: a camera in Blender:', incam, '| Blender draws the window through it:', cwd)
+            must['camera-angle window = Blender camera'] = incam and cwd
+            if cw: await pg.evaluate("__csBlender.nudge('%s', 1400)" % cw)
+            await pg.evaluate("__csBlender.nudge('%s', 0)" % w1)
+            await pg.click('.rtab:has-text("View")'); await pg.click('.ribbon button[aria-label="Fit everything"]'); await pg.wait_for_timeout(800)
+            await pg.click('.rtab:has-text("Blender")'); await pg.wait_for_timeout(200)
+            # Blender's panels with Blender's window (its Properties editor is there)
+            b1.ex("[o.select_set(False) for o in bpy.data.objects]; c = bpy.data.objects['Cube']; c.select_set(True); bpy.context.view_layer.objects.active = c")
+            await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Blender’s panels"]' % w1)
+            P = '.obj-m3d[data-id="%s"] .blp' % w1
+            await until(pg, "(() => { const p = document.querySelector('%s'); return p && !p.hidden && /Cube/.test(p.innerText); })()" % P, 15)
+            await pg.click(P + ' .blp-tab:has-text("Object")'); await until(pg, "!!document.querySelector('%s .blp-num[aria-label=\"Location Z\"]')" % P)
+            await pg.click(P + ' .blp-num[aria-label="Location Z"]'); await pg.keyboard.press('Control+A'); await pg.keyboard.type('0.75'); await pg.keyboard.press('Enter')
+            pz = False
+            for _ in range(80):
+                if abs(b1.ev("bpy.data.objects['Cube'].location.z") - 0.75) < 1e-4: pz = True; break
+                await pg.wait_for_timeout(100)
+            await pg.click(P + ' .blp-tab:has-text("Render")')
+            rtab = await until(pg, "/Render Engine|Sampling/.test(document.querySelector('%s').innerText)" % P, 10)
+            await shot(pg, 'bl38_5_panels.png')
+            await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Blender’s panels"]' % w1)
+            print('Blender’s panels (with Blender’s window): location Z in Blender:', pz, '| the Render tab:', rtab)
+            must['Blender’s panels with its window'] = pz and rtab
+
             # 7. another page: a window for the same Blender (Werkstatt); back to the first page: both still show it
             await pg.click('#tree .t-row:has-text("Notizen")'); await pg.wait_for_timeout(800)
             await pg.click('.rtab:has-text("Blender")'); await pg.wait_for_timeout(200)

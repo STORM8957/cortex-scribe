@@ -207,7 +207,7 @@ async def main():
             await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Colour"]' % wid); await pg.click('.pal button[aria-label="#2F855A"]')
             col = await until_b(bl, "A.mat_info(bpy.data.objects['Suzanne'].active_material)['c'] == '#2f855a'") and await until(pg, "__csBlender.color('Suzanne') === '#2f855a'")
             cxy = await pg.evaluate("__csBlender.screenOf('%s', 'Suzanne')" % wid)
-            await pg.mouse.click(cxy[0], cxy[1], button='right'); await pg.click('.menu button:has-text("Duplicate")')
+            await pg.mouse.click(cxy[0], cxy[1], button='right'); await pg.hover('.menu button:has-text("Chosen:")'); await pg.wait_for_timeout(250); await pg.click('.menu.sub button:has-text("Duplicate (Shift")')
             dup = await until_b(bl, "'Suzanne.001' in bpy.data.objects")
             await until(pg, "__csBlender.sel().join() === 'Suzanne.001'")
             await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Delete"]' % wid)
@@ -231,21 +231,20 @@ async def main():
             must['camera window both ways'] = looks and camv
             await fit(pg)
 
-            # 8. like any 3D window: a camera-angle window, X-ray, arranging (here only)
+            # 8. like any 3D window: a camera-angle window (a new camera in Blender, looked through), arranging (here only, in ⚙ Settings)
             wxy = await pg.evaluate("__csBlender.screenOf('%s', 'Cube')" % wid)
             await pg.mouse.click(wxy[0] + 150, wxy[1] - 90, button='right'); await pg.click('.menu button:has-text("New camera angle window")')
-            ang = await until(pg, "document.querySelectorAll('.obj-m3d').length >= 4")
+            ang = await until(pg, "document.querySelectorAll('.obj-m3d').length >= 4") and await until_b(bl, "'Cortex camera' in bpy.data.objects and bpy.data.objects['Cortex camera'].type == 'CAMERA'")
+            angw = await until(pg, "[...document.querySelectorAll('.obj-m3d')].some(e => /camera “Cortex camera”/.test((e.querySelector('.bl-st') || {}).innerText || ''))")
             await fit(pg); wxy = await pg.evaluate("__csBlender.screenOf('%s', 'Cube')" % wid)
-            await pg.mouse.click(wxy[0] + 150, wxy[1] - 90, button='right'); await pg.hover('.menu button:has-text("Pieces")'); await pg.wait_for_timeout(200)
-            await pg.hover('.menu button:has-text("Arrange the objects (here only")'); await pg.wait_for_timeout(200); await pg.click('.menu button:has-text("Exploded view")')
+            await pg.click('.obj-m3d[data-id="%s"] .w3-cog' % wid); await pg.click('.winset .chip:has-text("Exploded")')
             await pg.wait_for_timeout(400)
             off = await pg.evaluate("__csBlender.offset('%s', 'Ball')" % wid)
             stays = bl.ev("list(bpy.data.objects['Ball'].location)") == x1
             menu_ok = await pg.evaluate("1")
-            print('camera-angle window:', ang, '| exploded view here:', off, '| Blender unchanged:', stays)
-            must['3D window features'] = ang and off and any(abs(v) > 0.05 for v in off) and stays
-            await pg.mouse.click(wxy[0] + 150, wxy[1] - 90, button='right'); await pg.hover('.menu button:has-text("Pieces")'); await pg.wait_for_timeout(200)
-            await pg.hover('.menu button:has-text("Arrange the objects (here only")'); await pg.wait_for_timeout(200); await pg.click('.menu button:has-text("Put back together")')
+            print('camera-angle window: a camera in Blender:', ang, '| the window looks through it:', angw, '| exploded view here:', off, '| Blender unchanged:', stays)
+            must['3D window features'] = ang and angw and off and any(abs(v) > 0.05 for v in off) and stays
+            await pg.click('.winset .chip:has-text("Together")'); await pg.keyboard.press('Escape'); await pg.mouse.click(30, 900); await pg.wait_for_timeout(200)
 
             # 9. the animation: the bar's slider and Play
             await shot(pg, 'bl_2c_fit.png')
@@ -263,12 +262,12 @@ async def main():
             must['animation'] = f15 and zc and playing and stopped
 
             # 10. follow Blender's view (Blender sends its view; turning the window sends it back)
-            await pg.mouse.click(wxy[0] + 150, wxy[1] - 90, button='right'); await pg.click('.menu button:has-text("Follow Blender’s view")')
+            await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Follow"]' % wid)
             bl.ex("A.LINK.srv.broadcast({'type': 'view', 'th': 0.5, 'ph': 1.0, 'dist': 9.0, 'tgt': [1.0, 0.5, 0.0]})")
             fol = await until(pg, "(() => { const c = __csBlender.cam('%s'); return c && Math.abs(c.th - 0.5) < 1e-3 && Math.abs(c.dist - 9) < 1e-3; })()" % wid)
             print('follows Blender’s view:', fol)
             must['follow Blender’s view'] = fol
-            await pg.mouse.click(wxy[0] + 150, wxy[1] - 90, button='right'); await pg.click('.menu button:has-text("Follow Blender’s view")')
+            await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Follow"]' % wid)
 
             # 11. render a picture onto the page
             await pg.click('.ribbon button.tb:has-text("Render")'); await pg.click('.menu button:has-text("Quick")')
@@ -297,6 +296,34 @@ async def main():
             print('AI script shown first:', shown, '| the prompt had the scene:', prompt_ok, '| ran in Blender:', ran)
             must['AI Blender script'] = shown and prompt_ok and ran
             await shot(pg, 'bl_3_after.png')
+
+            # 13b. Blender's panels in the window (the bar's button, like N in Blender): Object → location, Modifiers → add one
+            # and set its levels, Material → the base colour; each change lands in Blender
+            bl.ex("[o.select_set(False) for o in bpy.data.objects]; c = bpy.data.objects['Cube']; c.select_set(True); bpy.context.view_layer.objects.active = c")
+            await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Blender’s panels"]' % wid)
+            P = '.obj-m3d[data-id="%s"] .blp' % wid
+            pan = await until(pg, "(() => { const p = document.querySelector('%s'); return p && !p.hidden && /Cube/.test(p.querySelector('.blp-head').innerText) && !!p.querySelector('.blp-tab.on'); })()" % P, 15)
+            await pg.click(P + ' .blp-tab:has-text("Object")')
+            await until(pg, "!!document.querySelector('%s .blp-num[aria-label=\"Location X\"]')" % P)
+            await pg.click(P + ' .blp-num[aria-label="Location X"]'); await pg.keyboard.press('Control+A'); await pg.keyboard.type('1.25'); await pg.keyboard.press('Enter')
+            locx = await until_b(bl, "abs(bpy.data.objects['Cube'].location.x - 1.25) < 1e-4")
+            await pg.click(P + ' .blp-tab:has-text("Modifiers")')
+            await until(pg, "!!document.querySelector('%s .blp-btn.blp-opm')" % P)
+            await pg.click(P + ' .blp-btn.blp-opm:has-text("Add Modifier")'); await pg.click('.menu button:has-text("Subdivision Surface")')
+            modok = await until_b(bl, "any(m.type == 'SUBSURF' for m in bpy.data.objects['Cube'].modifiers)")
+            await until(pg, "!!document.querySelector('%s .blp-num[aria-label=\"Levels\"]')" % P)
+            await pg.click(P + ' .blp-num[aria-label="Levels"]'); await pg.keyboard.press('Control+A'); await pg.keyboard.type('2'); await pg.keyboard.press('Enter')
+            lev = await until_b(bl, "[m.levels for m in bpy.data.objects['Cube'].modifiers if m.type == 'SUBSURF'] == [2]")
+            await pg.click(P + ' .blp-tab:has-text("Material")')
+            col_ok = await until(pg, "!!document.querySelector('%s input.blp-color[aria-label=\"Base Color\"]')" % P)
+            if col_ok:
+                await pg.fill(P + ' input.blp-color[aria-label="Base Color"]', '#ff0000')
+                await pg.evaluate("document.querySelector('%s input.blp-color[aria-label=\"Base Color\"]').dispatchEvent(new Event('change'))" % P)
+            colb = col_ok and await until_b(bl, "[round(x, 2) for x in bpy.data.objects['Cube'].active_material.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value][:3] == [1.0, 0.0, 0.0]")
+            await shot(pg, 'bl_3_panels.png')
+            await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Blender’s panels"]' % wid)
+            print('Blender’s panels:', pan, '| location in Blender:', locx, '| a modifier added:', modok, '| its levels:', lev, '| the material’s colour:', colb)
+            must['Blender’s panels'] = pan and locx and modok and lev and colb
 
             # 14. the page reloaded: connects again by itself, and the camera window still looks through "Top"
             keys0 = await pg.evaluate("Object.keys(localStorage).sort()"); url0 = pg.url

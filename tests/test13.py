@@ -15,6 +15,9 @@ navigator.mediaDevices.getDisplayMedia = async () => {
 async def sub(pg, top, item):
     await pg.hover('.menu:not(.sub) button:has-text("%s")' % top); await pg.wait_for_timeout(350)
     await pg.click('.menu.sub button:has-text("%s")' % item)
+async def show(pg, what):        # ⚙ Settings → Shows → Live / Screenshot / Video / GIF (it was “Show in the window” in the menu)
+    await pg.click('.menu:not(.sub) button:has-text("Settings")'); await pg.wait_for_timeout(250)
+    await pg.click('.winset .chip:has-text("%s")' % what); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(150)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(); pg = await b.new_page(viewport={'width':1440,'height':900})
@@ -44,10 +47,10 @@ async def main():
         print('toast:', (await pg.inner_text('#toast')).replace('\n', ' '))
         await pg.click('#toast button'); await pg.wait_for_timeout(700)
         print('video shown:', await pg.evaluate("(()=>{const v=[...document.querySelectorAll('.obj-scr video')].find(v=>!v.hidden && v.src.startsWith('blob')); return v ? {loop: v.loop, dur: v.duration} : null})()"))
-        await rclick(); await sub(pg, 'Show in the window', 'GIF'); await pg.wait_for_timeout(800)
+        await rclick(); await show(pg, 'GIF'); await pg.wait_for_timeout(800)
         print('GIF shown:', await pg.evaluate("(()=>{const i=[...document.querySelectorAll('.obj-scr img.w3-media')].find(i=>!i.hidden); return i ? [i.naturalWidth, i.naturalHeight] : null})()"))
         await rclick(); await sub(pg, 'What to show', 'Stop sharing'); await pg.wait_for_timeout(300)
-        await rclick(); await sub(pg, 'Show in the window', 'Live view'); await pg.wait_for_timeout(300)
+        await rclick(); await show(pg, 'Live view'); await pg.wait_for_timeout(300)
         print('after stop sharing, empty message back:', await pg.evaluate("!document.querySelector('.obj-scr .scr-empty').hidden"))
         async with pg.expect_file_chooser() as fc:
             await pg.click('.obj-scr .scr-empty button:has-text("Use a file")')

@@ -81,6 +81,7 @@ function makeScrWindow(o, s) {
   const pick = stop(h('button', { class: 'w3-btn', title: 'Choose a tab, app window or screen to show', onclick: () => chooseScreen(oid()) }, svg('screen'), h('span', null, 'Choose')));
   const file = stop(h('button', { class: 'w3-btn', title: 'Show a video or picture file', onclick: () => chooseScrFile(oid()) }, svg('upload'), h('span', null, 'File')));
   const exp = stop(h('button', { class: 'w3-btn', title: 'Expand to full screen', onclick: () => expandScr(oid()) }, svg('fit'), h('span', null, 'Expand')));
+  const cog = stop(h('button', { class: 'w3-btn w3-cog', title: 'Settings of this window', 'aria-label': 'Settings of this window', onclick: (e) => winSettingsFor(oid(), e.currentTarget) }, svg('cog')));
   const body = h('div', { class: 'w3-body' });
   const mkVid = (extra) => { const v = h('video', { class: 'w3-media', hidden: true, muted: true, playsinline: true, autoplay: true, ...extra }); v.muted = true; return v; };
   const live = mkVid({ 'aria-label': 'Shared tab or window' });
@@ -98,7 +99,7 @@ function makeScrWindow(o, s) {
   const stage = h('div', { class: 'w3-stage' });
   stage.append(live, fvid, fimg, video, media);
   body.append(stage, msg, recBadge);
-  el.append(h('div', { class: 'w3-head', title: 'Drag here to move the window. Right-click for more.' }, del, name, pick, file, exp), body);
+  el.append(h('div', { class: 'w3-head', title: 'Drag here to move the window. Right-click for more.' }, del, name, pick, file, cog, exp), body);
   el._sw = { name, del, pick, file, live, fvid, fimg, video, media, msg, recBadge, mediaKey: null, fileKey: null };
   const kit = winKit(el, body, stage, () => doc && doc.objs[oid()], s); kit.watchVideo(video); kit.watchVideo(fvid);
   return el;
@@ -215,17 +216,15 @@ function scrMenuItems(o) {
   const items = [{ label: 'Screen window: ' + (o.name || 'Screen window'), header: true }];
   if (cur.ro) return items;
   const l = liveStreams.get(o.id);
-  items.push({ label: 'Add a note with an arrow', icon: 'note', fn: () => addWinNote(o.id) },
+  items.push({ label: 'Settings… (what it shows, new windows)', icon: 'cog', fn: () => winSettingsFor(o.id, findObjEl(o.id) || pointAnchor(innerWidth / 2, innerHeight / 3)) },
     { label: 'Take a screenshot', icon: 'image', fn: () => scrShot(o.id) },
-    { label: 'Put screenshots and videos in a new window (keep this one live)', checked: !!o.newWin, fn: () => setOpt(o, 'newWin', !o.newWin) },
     { label: recState.has(o.id) ? 'Recording (running)' : 'Recording', icon: 'video', sub: () => recordingSub(o) },
-    { label: 'Show in the window', icon: 'eye', sub: () => showSub(o) },
+    { label: 'Add a note with an arrow', icon: 'note', fn: () => addWinNote(o.id) },
     { label: 'What to show', icon: 'screen', sub: () => [
       { label: l ? 'Share a different tab or window' : 'Choose a tab or window', icon: 'screen', fn: () => chooseScreen(o.id) },
       { label: o.file ? 'Use a different video or picture file' : 'Use a video or picture file', icon: 'upload', fn: () => chooseScrFile(o.id) },
       l ? { label: 'Stop sharing', icon: 'close', fn: () => stopScreen(o.id) } : null] },
-    { sep: true },
-    { label: 'Pause the live view behind pictures and videos', checked: o.engineOff !== false, fn: () => setOpt(o, 'engineOff', o.engineOff === false) }, { sep: true });
+    { sep: true });
   return items;
 }
 
