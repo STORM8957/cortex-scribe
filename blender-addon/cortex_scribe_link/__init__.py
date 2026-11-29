@@ -3,23 +3,28 @@
 # frame, rendering, undo). Install: Blender → Edit → Preferences → Add-ons → Install from Disk… → this zip; then the
 # “Cortex Scribe” tab in the 3D View's sidebar (press N) shows the code to type into Cortex Scribe.
 #
-# How it works: a small WebSocket server on this computer only (127.0.0.1, port 3480, CS_BLENDER_PORT to change it).
+# How it works: a small WebSocket server on this computer only (127.0.0.1, the first free port from 3480 to 3489, so
+# several Blenders can be linked at once; CS_BLENDER_PORT changes where it starts).
 # Cortex Scribe connects and says hello with the 6-digit code (kept in ~/.cortex-scribe/blender-code.txt;
 # CS_BLENDER_CODE sets it). The network runs in its own threads; everything that touches Blender runs in a timer on
 # Blender's main thread (tick). Coordinates are sent the way Cortex Scribe's 3D windows use them (three.js: Y up,
 # metres), so Blender's Z-up scene is turned on the way out and back on the way in (see to_three / to_blender).
 # The message format is described in Cortex Scribe's ARCHITECTURE.md, section 2f.
+# The portal: each Blender window in Cortex Scribe asks for its view (size and camera); while Blender's 3D View draws
+# itself, the add-on draws those views too, with Blender's own drawing (gpu.offscreen draw_view3d: the 3D View's
+# shading, overlays, grid and outlines), and sends each as a PNG in a binary message. Only when something changed,
+# and the next picture of a window only after Cortex Scribe got the last one.
 bl_info = {
     "name": "Cortex Scribe link",
     "author": "Kawi (STORM8957)",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (3, 3, 0),
     "location": "3D View > Sidebar (N) > Cortex Scribe",
-    "description": "Show this scene live in Cortex Scribe and change it from there",
+    "description": "Show this scene live in Cortex Scribe (Blender draws the windows) and change it from there",
     "category": "3D View",
 }
 
-import base64, hashlib, json, math, os, queue, random, socket, struct, sys, tempfile, threading, time, traceback
+import base64, hashlib, json, math, os, queue, random, socket, struct, sys, tempfile, threading, time, traceback, zlib
 
 import bpy
 from mathutils import Matrix, Quaternion, Vector
@@ -177,7 +182,7 @@ def mesh_of(ob, dg):
             tv = np.empty(n * 3, "i4"); me.loop_triangles.foreach_get("vertices", tv)
             tl = np.empty(n * 3, "i4"); me.loop_triangles.foreach_get("loops", tl)
             mi = np.empty(n, "i4"); me.loop_triangles.foreach_get("material_index", mi)
-            if hasattr(me, "corner_normals"):
+            if hasattr(me, "corner_normals") and len(me.corner_normals) == len(me.loops):
                 ln = np.empty(len(me.loops) * 3, "f4"); me.corner_normals.foreach_get("vector", ln)
             else:
                 me.calc_normals_split(); ln = np.empty(len(me.loops) * 3, "f4"); me.loops.foreach_get("normal", ln)
@@ -217,7 +222,8 @@ def obj_entry(ob, dg, geo=True):
     e = {"n": ob.name, "t": ob.type, "m": to_three(ob.matrix_world), "vis": visible(ob), "sel": ob.select_get()}
     if ob.type == "CAMERA":
         cam = ob.data
-        e["cam"] = {"fovy": round(math.degrees(cam_fovy(cam)), 3), "ortho": cam.type == "ORTHO"}
+        e["cam"] = {"fovy": round(math.degrees(cam_fovy(cam)), 3), "ortho": cam.type == "ORTHO",       # ax, ay, fit: for windows of any shape
+                    "ax": round(cam.angle_x, 6), "ay": round(cam.angle_y, 6), "fit": cam.sensor_fit}
     elif ob.type == "LIGHT":
         e["light"] = {"k": ob.data.type, "c": hex_of(ob.data.color), "e": round(float(ob.data.energy), 3)}
     if geo and ob.type in SHAPED:
@@ -229,8 +235,10 @@ def cam_fovy(cam):
     sc = bpy.context.scene.render
     w, h = sc.resolution_x * sc.pixel_aspect_x, sc.resolution_y * sc.pixel_aspect_y
     fit = cam.sensor_fit
-    if fit == "AUTO":
-        fit = "HORIZONTAL" if w >= h else "VERTICAL"
+    if fit == "AUTO":           # Auto fits the sensor's width to the longer side
+        if w < h:
+            return cam.angle_x
+        fit = "HORIZONTAL"
     if fit == "VERTICAL":
         return cam.angle_y
     return 2 * math.atan(math.tan(cam.angle_x / 2) * h / max(1, w))
@@ -275,6 +283,10 @@ class Client:
     def send(self, obj):
         if self.alive:
             self.out.put(json.dumps(obj, separators=(",", ":")))
+
+    def send_bin(self, data):
+        if self.alive:
+            self.out.put(("bin", data))
 
     def finish(self):
         """close once what is queued has gone out (a refusal must reach the app before the line drops)"""
@@ -329,7 +341,10 @@ class Server:
 
     def start(self):
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if sys.platform == "win32":     # on Windows SO_REUSEADDR lets a second Blender take the same port: be exclusive
+            s.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", -5), 1)
+        else:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind(("127.0.0.1", self.port))
         s.listen(8)
         self.sock = s
@@ -444,7 +459,7 @@ class Server:
                 c.close(); return
             try:
                 if isinstance(m, tuple):
-                    c.sock.sendall(frame(m[1], 10))
+                    c.sock.sendall(frame(m[1], 2 if m[0] == "bin" else 10))
                 else:
                     c.sock.sendall(frame(m.encode("utf-8")))
             except Exception:
@@ -498,17 +513,27 @@ class Link:
         self.play_t = 0.0
         self.geo_t = {}
         self.state = ""
+        self.views = {}            # the portal: (client, window id) → View
+        self.scene_tick = 0        # counts every change in the scene (the views are drawn again)
+        self.portal_area = 0       # the 3D View (and its region) the portal draws in
+        self.portal_region = 0
+        self.offs = {}             # (w, h) → GPUOffScreen
 
     # -- starting and stopping
     def start(self, port=None):
         if self.srv:
             return True
         port = port or PORT
-        srv = Server(port, load_code())
-        try:
-            srv.start()
-        except OSError as e:
-            self.state = "Port %d is busy (%s). Is another Blender linked already?" % (port, e.strerror or e)
+        srv, err = None, None
+        for p in range(port, port + 10):     # another Blender may have the first port: take the next free one
+            srv = Server(p, load_code())
+            try:
+                srv.start()
+                break
+            except OSError as e:
+                srv, err = None, e
+        if srv is None:
+            self.state = "Ports %d to %d are all busy (%s)." % (port, port + 9, getattr(err, "strerror", None) or err)
             return False
         self.srv = srv
         self.state = ""
@@ -549,11 +574,13 @@ class Link:
         if self.playing:
             self.step_play()
         self.push_changes()
+        self.portal_kick()
 
     def info(self):
         sc = bpy.context.scene
         return {"blender": bpy.app.version_string, "file": os.path.basename(bpy.data.filepath) or "Untitled", "scene": sc.name,
-                "frame": sc.frame_current, "fstart": sc.frame_start, "fend": sc.frame_end, "fps": sc.render.fps / max(1e-6, sc.render.fps_base),
+                "port": self.srv.port if self.srv else 0, "portal": portal_ok(),
+                "frame": sc.frame_current, "fstart": sc.frame_start, "fend": sc.frame_end, "fps": sc.render.fps / max(1e-6, sc.render.fps_base), "anim": has_anim(sc),
                 "playing": self.playing, "scripts": allow_scripts(), "sid": self.sid}
 
     def full_scene(self):
@@ -604,6 +631,7 @@ class Link:
             self.srv.broadcast({"type": "del", "names": gone})
         if xf:
             self.srv.broadcast({"type": "xf", "objs": xf})
+            self.scene_tick += 1
         if vis:
             self.srv.broadcast({"type": "vis", "objs": vis})
         # changed shapes and materials, at most 4 times a second per object
@@ -625,12 +653,21 @@ class Link:
         sk = (tuple(sel), act.name if act else None)
         if sk != getattr(self, "_sel", None):
             self._sel = sk
+            self.scene_tick += 1
             self.srv.broadcast({"type": "sel", "sel": sel, "act": sk[1]})
         sc = bpy.context.scene
-        fk = (sc.frame_current, sc.frame_start, sc.frame_end, self.playing)
+        pk = (bpy.data.filepath, sc.name)
+        if pk != getattr(self, "_path", None):
+            if getattr(self, "_path", None) is not None:
+                self.srv.broadcast(dict(self.info(), type="info"))
+            self._path = pk
+        if now - getattr(self, "_anim_t", 0) > 1:          # does the scene have animation? (looked at once a second)
+            self._anim_t, self._anim = now, has_anim(sc)
+        fk = (sc.frame_current, sc.frame_start, sc.frame_end, self.playing, getattr(self, "_anim", False))
         if fk != getattr(self, "_frame", None):
             self._frame = fk
-            self.srv.broadcast({"type": "frame", "frame": fk[0], "fstart": fk[1], "fend": fk[2], "playing": self.playing})
+            self.scene_tick += 1
+            self.srv.broadcast({"type": "frame", "frame": fk[0], "fstart": fk[1], "fend": fk[2], "playing": self.playing, "anim": fk[4]})
         # the viewport
         if now > self.view_hold:
             v = view3d()
@@ -641,6 +678,98 @@ class Link:
                 if o != self.last_view:
                     self.last_view = o
                     self.srv.broadcast(dict(o, type="view"))
+
+    # -- the portal
+    def pending(self, v, now):
+        return (v.dirty or v.tick != self.scene_tick) and (not v.inflight or now - v.sent_t > 1.5) and now - v.last_t >= 1 / 30
+
+    def portal_kick(self):
+        """some window needs a new picture: ask the 3D View to draw (the picture is made while it draws)"""
+        if not self.views or not portal_ok():
+            return
+        found = view3d()
+        if not found:
+            return
+        area, sp = found[1], found[2]
+        try:     # Blender's own 3D View changed its look (shading, overlays): draw the windows again
+            sh, ov = sp.shading, sp.overlay
+            look = (sh.type, sh.light, sh.color_type, sh.show_xray, sh.studio_light, ov.show_overlays, ov.show_floor, sp.clip_start, sp.clip_end)
+        except Exception:
+            look = None
+        if look != getattr(self, "_look", None):
+            self._look = look
+            self.scene_tick += 1
+        now = time.time()
+        if not any(self.pending(v, now) for v in self.views.values()):
+            return
+        reg = max((r for r in area.regions if r.type == "WINDOW"), key=lambda r: r.width * r.height, default=None)
+        if not reg:
+            return
+        self.portal_area, self.portal_region = area.as_pointer(), reg.as_pointer()
+        area.tag_redraw()
+
+    def render_view(self, ctx, v):
+        import gpu
+        key = (v.w, v.h)
+        off = self.offs.get(key)
+        if off is None:
+            if len(self.offs) >= 6:
+                for o in self.offs.values():
+                    try:
+                        o.free()
+                    except Exception:
+                        pass
+                self.offs = {}
+            off = gpu.types.GPUOffScreen(v.w, v.h, format="RGBA8")
+            self.offs[key] = off
+        sp = ctx.space_data
+        cam = bpy.data.objects.get(v.blcam) if v.blcam else None
+        if cam is not None and cam.type == "CAMERA":
+            view = cam.matrix_world.inverted()
+            proj = cam.calc_matrix_camera(ctx.evaluated_depsgraph_get(), x=v.w, y=v.h)
+        else:
+            loc, rot, dist = view_from_orbit(v.cam)
+            eye = loc + rot @ Vector((0, 0, dist))
+            view = (Matrix.Translation(eye) @ rot.to_matrix().to_4x4()).inverted()
+            proj = perspective(float(v.cam.get("fov") or 40), v.w / v.h, max(1e-3, sp.clip_start), max(sp.clip_end, sp.clip_start + 1))
+        ov, sh = sp.overlay, sp.shading
+        hide = cam is not None and cam.type == "CAMERA" and ov.show_extras     # through a camera: don't draw the camera itself
+        xray = v.xray and not sh.show_xray                                     # the window's X-ray: Blender's own
+        if hide:
+            ov.show_extras = False
+        if xray:
+            sh.show_xray = True
+        try:
+            off.draw_view3d(ctx.scene, ctx.view_layer, sp, ctx.region, view, proj, do_color_management=True)
+        finally:
+            if hide:
+                ov.show_extras = True
+            if xray:
+                sh.show_xray = False
+        buf = off.texture_color.read()
+        buf.dimensions = v.w * v.h * 4
+        px = np.asarray(buf, np.uint8).reshape(v.h, v.w, 4)[::-1, :, :3]
+        return png_rgb(np.ascontiguousarray(px), v.w, v.h)
+
+    def portal_draw(self):
+        ctx = bpy.context
+        if not self.views or not ctx.area or ctx.area.as_pointer() != self.portal_area or not ctx.region or ctx.region.as_pointer() != self.portal_region:
+            return
+        t0 = time.time()
+        for v in list(self.views.values()):
+            if not self.pending(v, time.time()):
+                continue
+            if time.time() - t0 > 0.08:          # the rest at the next redraw, so Blender stays smooth
+                break
+            v.dirty, v.tick = False, self.scene_tick
+            try:
+                data = self.render_view(ctx, v)
+            except Exception:
+                traceback.print_exc()
+                continue
+            head = json.dumps({"type": "pic", "win": v.win, "n": v.n, "key": v.key, "w": v.w, "h": v.h}).encode()
+            v.sent_n, v.inflight, v.sent_t, v.last_t = v.n, True, time.time(), time.time()
+            v.c.send_bin(b"CSF1" + struct.pack(">I", len(head)) + head + data)
 
     def step_play(self):
         sc = bpy.context.scene
@@ -658,6 +787,8 @@ class Link:
     def handle(self, c, m):
         t = m.get("type")
         if t == "_gone":
+            for k in [k for k in self.views if k[0] is c]:
+                del self.views[k]
             return
         if t == "hello":
             if not c.ok:
@@ -797,12 +928,99 @@ class Link:
         elif t == "import":
             res["names"] = import_meshes(m)
             undo_push("Model from Cortex Scribe")
+        elif t == "portal":    # the portal: a window's view (size and camera)
+            set_view(self, c, m)
+            return
+        elif t == "unportal":
+            self.views.pop((c, str(m.get("win", ""))), None)
+            return
+        elif t == "portals":   # the windows still shown in Cortex Scribe: the others are forgotten
+            keep = set(str(w) for w in (m.get("wins") or []))
+            for k in [k for k in self.views if k[0] is c and k[1] not in keep]:
+                del self.views[k]
+            return
+        elif t == "ack":       # Cortex Scribe has a window's last picture: the next one may come
+            v = self.views.get((c, str(m.get("win", ""))))
+            if v and v.sent_n == m.get("n"):
+                v.inflight = False
+            return
         elif t == "ping":
             pass
         else:
             raise RuntimeError("Blender doesn't know “%s” (update the Cortex Scribe add-on?)" % t)
         if rid is not None:
             c.send(dict(res, type="done", id=rid, ok=True))
+
+
+class View:
+    __slots__ = ("c", "win", "w", "h", "cam", "blcam", "xray", "n", "key", "dirty", "tick", "inflight", "sent_n", "sent_t", "last_t")
+
+
+def set_view(link, c, m):
+    win = str(m.get("win", ""))[:80]
+    if not win:
+        return
+    w, h = int(m.get("w") or 0), int(m.get("h") or 0)
+    if w < 16 or h < 16:
+        return
+    k = min(1.0, math.sqrt(1.6e6 / (w * h)), 1920 / w, 1920 / h)       # at most about 1.6 megapixels
+    w, h = max(16, int(w * k)), max(16, int(h * k))
+    v = link.views.get((c, win))
+    if v is None:
+        if len([1 for k2 in link.views if k2[0] is c]) >= 12:
+            return
+        v = View()
+        v.c, v.win, v.inflight, v.sent_n, v.sent_t, v.last_t, v.tick = c, win, False, -1, 0.0, 0.0, -1
+        link.views[(c, win)] = v
+    v.w, v.h, v.n, v.key = w, h, m.get("n"), str(m.get("key", ""))[:400]
+    v.blcam = str(m.get("blcam") or "")[:80] or None
+    v.xray = bool(m.get("xray"))
+    cam = m.get("cam") if isinstance(m.get("cam"), dict) else {"th": 0.8, "ph": 1.15, "dist": 6, "tgt": [0, 0.8, 0]}
+    v.cam = {"th": float(cam.get("th", 0.8)), "ph": float(cam.get("ph", 1.15)), "dist": float(cam.get("dist", 6)), "tgt": [float(x) for x in (cam.get("tgt") or [0, 0, 0])[:3]], "fov": float(cam.get("fov") or 40)}
+    v.dirty = True
+
+
+def has_anim(sc):
+    """something in the scene moves over time (keyframes on an object, its shape, material or the scene)"""
+    def ad(idb):
+        a = getattr(idb, "animation_data", None)
+        return bool(a and (a.action or a.drivers or a.nla_tracks))
+    try:
+        if ad(sc) or ad(sc.world):
+            return True
+        for ob in sc.objects:
+            if ad(ob) or ad(getattr(ob, "data", None)) or (ob.type == "MESH" and ob.data.shape_keys and ad(ob.data.shape_keys)):
+                return True
+    except Exception:
+        return True
+    return False
+
+
+def perspective(fovy, aspect, near, far):
+    t = 1 / math.tan(math.radians(max(1.0, min(170.0, fovy))) / 2)
+    return Matrix(((t / aspect, 0, 0, 0), (0, t, 0, 0), (0, 0, (far + near) / (near - far), 2 * far * near / (near - far)), (0, 0, -1, 0)))
+
+
+def png_rgb(rgb, w, h):
+    """a PNG (RGB, no filtering, quick compression) from rows top to bottom"""
+    raw = np.empty((h, w * 3 + 1), np.uint8)
+    raw[:, 0] = 0
+    raw[:, 1:] = rgb.reshape(h, w * 3)
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw.tobytes(), 1)) + chunk(b"IEND", b"")
+
+
+def portal_ok():
+    """Blender can draw the windows' views: it has its window (not only the command line) and numpy"""
+    return np is not None and not bpy.app.background
+
+
+def _portal_draw():
+    try:
+        if LINK.running:
+            LINK.portal_draw()
+    except Exception:
+        traceback.print_exc()
 
 
 def allow_scripts():
@@ -939,6 +1157,7 @@ LINK = Link()
 def _on_depsgraph(scene, depsgraph):
     if not LINK.running:
         return
+    LINK.scene_tick += 1        # anything changed: the portal draws its views again
     for u in depsgraph.updates:
         idb = u.id
         if isinstance(idb, bpy.types.Object):
@@ -1061,6 +1280,7 @@ class CSLINK_PT_panel(bpy.types.Panel):
             pass
 
 
+_portal_handle = None
 CLASSES = (CSLINK_Prefs, CSLINK_OT_start, CSLINK_OT_stop, CSLINK_OT_newcode, CSLINK_PT_panel)
 
 
@@ -1073,11 +1293,21 @@ def register():
         bpy.app.handlers.load_post.append(_on_load)
     if not bpy.app.timers.is_registered(_timer):
         bpy.app.timers.register(_timer, first_interval=0.5, persistent=True)
+    global _portal_handle
+    if _portal_handle is None and not bpy.app.background:
+        _portal_handle = bpy.types.SpaceView3D.draw_handler_add(_portal_draw, (), "WINDOW", "POST_PIXEL")
     bpy.app.timers.register(_autostart, first_interval=1.0, persistent=True)
 
 
 def unregister():
+    global _portal_handle
     LINK.stop()
+    if _portal_handle is not None:
+        try:
+            bpy.types.SpaceView3D.draw_handler_remove(_portal_handle, "WINDOW")
+        except Exception:
+            pass
+        _portal_handle = None
     if bpy.app.timers.is_registered(_timer):
         bpy.app.timers.unregister(_timer)
     for h, lst in ((_on_depsgraph, bpy.app.handlers.depsgraph_update_post), (_on_load, bpy.app.handlers.load_post)):

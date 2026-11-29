@@ -172,7 +172,7 @@ function w3MenuItems(o) {
     bl ? { label: 'Pieces: arrange the objects, X-ray, a window per object', icon: 'dissect', sub: () => blPiecesItems(o) } : { label: 'Pieces: dissect, inside parts, arrange', icon: 'dissect', sub: () => piecesItems(o) },
     { label: 'Describe the object for the AI…', icon: 'edit', fn: () => describeWin(o.id) },
     { label: 'New camera angle window', icon: 'cube', fn: () => newCameraWindow(o.id) });
-  if (!bl && BL.state === 'on') items.push({ label: 'Send this model to Blender', icon: 'upload', fn: () => blSendWin(o.id) });
+  if (!bl && blOnList().length) items.push({ label: 'Send this model to Blender', icon: 'upload', fn: () => blSendWin(o.id) });
   items.push({ sep: true });
   return items;
 }

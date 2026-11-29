@@ -387,12 +387,16 @@ const WordBridge = {
 const BlenderBridge = {
   get available() { return Platform.host !== 'claude'; },
   get port() { const p = +prefs.get('blenderPort', 3480); return p > 0 && p < 65536 ? p : 3480; },
-  /* handlers: { open(), message(obj), close(wasOpen) }; returns { send(obj), close() } */
-  connect(handlers) {
+  /* the first port; more Blenders take the next ones (up to 9 more). handlers: { open(), message(obj), binary(ArrayBuffer)
+     (Blender's pictures of the windows), close(wasOpen) }; returns { send(obj), close() } */
+  connect(port, handlers) {
     let ws, wasOpen = false;
-    try { ws = new WebSocket('ws://127.0.0.1:' + this.port + '/'); } catch { setTimeout(() => handlers.close && handlers.close(false), 0); return { send() {}, close() {} }; }
+    try { ws = new WebSocket('ws://127.0.0.1:' + (port || this.port) + '/'); ws.binaryType = 'arraybuffer'; } catch { setTimeout(() => handlers.close && handlers.close(false), 0); return { send() {}, close() {} }; }
     ws.onopen = () => { wasOpen = true; if (handlers.open) handlers.open(); };
-    ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } if (handlers.message) handlers.message(m); };
+    ws.onmessage = (e) => {
+      if (typeof e.data !== 'string') { if (handlers.binary) handlers.binary(e.data); return; }
+      let m; try { m = JSON.parse(e.data); } catch { return; } if (handlers.message) handlers.message(m);
+    };
     ws.onclose = () => { if (handlers.close) handlers.close(wasOpen); };
     ws.onerror = () => {};
     return { send(m) { try { if (ws.readyState === 1) ws.send(JSON.stringify(m)); } catch {} }, close() { try { ws.close(); } catch {} } };
