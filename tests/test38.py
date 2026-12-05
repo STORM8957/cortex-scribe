@@ -7,7 +7,7 @@
 # Which Blender moves a window to the other Blender; Save As in Blender keeps the windows; one Blender closed: its
 # window says so and the other keeps going.
 # Needs Blender (the program, 4.0 or newer) and xvfb-run; without them the test says SKIPPED.
-import os, sys, json, asyncio, subprocess, pathlib, threading, queue, tempfile, re, shutil
+import os, sys, json, asyncio, subprocess, pathlib, threading, queue, tempfile, re, shutil, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); os.chdir(HERE)
 ROOT = pathlib.Path(HERE).parent
 APP = ROOT.joinpath('inkling.html').as_uri()
@@ -24,8 +24,9 @@ SHOTS = os.environ.get('CS_SHOTS')
 
 
 class Blender:
-    def start(self, scene, file):
+    def start(self, scene, file, addon_zip=None):
         env = dict(os.environ, CS_BLENDER_PORT=str(PORT), CS_BLENDER_CODE=CODE, HOME=HOME, CS_SCENE=scene, CS_FILE=file)
+        if addon_zip: env['CS_ADDON_ZIP'] = addon_zip
         self.p = subprocess.Popen(['xvfb-run', '-a', '-s', '-screen 0 1600x1000x24', BLENDER, '--factory-startup', '--python', os.path.join(HERE, 'blender_ui_host.py')],
                                   env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, start_new_session=True)
         self.res, self.log, self.port = queue.Queue(), [], None
@@ -63,6 +64,15 @@ async def until(pg, js, secs=15):
             if await pg.evaluate(js): return True
         except Exception: pass
         await pg.wait_for_timeout(100)
+    return False
+
+
+async def until_b(bl, expr, secs=10):        # until something is true in Blender
+    for _ in range(int(secs * 10)):
+        try:
+            if bl.ev(expr): return True
+        except Exception: pass
+        await asyncio.sleep(0.1)
     return False
 
 
@@ -248,6 +258,95 @@ async def main():
             print('Blender’s panels (with Blender’s window): location Z in Blender:', pz, '| the Render tab:', rtab)
             must['Blender’s panels with its window'] = pz and rtab
 
+            # 6c. Edit Mode through the window: faces, a click chooses one, E pulls it out, I insets by dragging (and the
+            # amount changes afterwards), Ctrl + R cuts a loop through the clicked edge, B boxes points, Tab back
+            BM = "A.bmesh.from_edit_mesh(bpy.data.objects['Cube'].data)"
+            await pg.evaluate("__csBlender.focus('%s')" % w1); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(800)
+            b1.ex("[o.select_set(False) for o in bpy.data.objects]; c = bpy.data.objects['Cube']; c.location = (0, 0, 0); c.select_set(True); bpy.context.view_layer.objects.active = c")
+            await until(pg, "__csBlender.sel().join() === 'Cube'")
+            await pg.click('.obj-m3d[data-id="%s"] .bl-txt:has-text("Edit")' % w1)
+            edit = await until(pg, "(() => { const r = document.querySelector('.obj-m3d[data-id=\"%s\"] .bl-edit'); return r && !r.hidden; })()" % w1) and b1.ev("bpy.context.mode") == 'EDIT_MESH'
+            await pg.click('.obj-m3d[data-id="%s"] .bl-edit .bl-txt:has-text("Face")' % w1)
+            fm = await until_b(b1, "tuple(bpy.context.tool_settings.mesh_select_mode) == (False, False, True)")
+            await pg.wait_for_timeout(400)
+            xy = await pg.evaluate("__csBlender.screenOf('%s', 'Cube')" % w1)
+            await pg.mouse.click(xy[0], xy[1])
+            one = await until_b(b1, "sum(f.select for f in %s.faces) == 1" % BM)
+            f0 = b1.ev("len(%s.faces)" % BM)
+            await pg.mouse.move(xy[0], xy[1]); await pg.keyboard.press('e')
+            await until(pg, "__csBlender.tool('%s') === 'normal'" % w1)
+            await pg.mouse.down(); await pg.mouse.move(xy[0] + 10, xy[1] - 70, steps=6); await pg.mouse.up()
+            pulled = await until_b(b1, "len(%s.faces) == %d + 4" % (BM, f0)) and b1.ev("abs(max((bpy.data.objects['Cube'].matrix_world @ v.co).length for v in %s.verts if v.select) - 1.7320508) > 0.05" % BM)
+            await pg.mouse.move(xy[0], xy[1]); await pg.keyboard.press('i')
+            await pg.mouse.down(); await pg.mouse.move(xy[0] + 40, xy[1], steps=6); await pg.mouse.up()
+            inset = await until_b(b1, "len(%s.faces) == %d + 8" % (BM, f0))
+            a0 = b1.ev("round(sum(f.calc_area() for f in %s.faces if f.select), 4)" % BM)
+            adj = await until(pg, "!!document.querySelector('.obj-m3d[data-id=\"%s\"] .ble-adjust input[aria-label=\"Thickness\"]')" % w1)
+            if adj:
+                await pg.fill('.obj-m3d[data-id="%s"] .ble-adjust input[aria-label="Thickness"]' % w1, '0.05'); await pg.press('.obj-m3d[data-id="%s"] .ble-adjust input[aria-label="Thickness"]' % w1, 'Enter')
+            a1 = None
+            for _ in range(60):
+                a1 = b1.ev("round(sum(f.calc_area() for f in %s.faces if f.select), 4)" % BM)
+                if a1 != a0: break
+                await pg.wait_for_timeout(100)
+            adjusted = adj and a1 is not None and a1 != a0 and b1.ev("len(%s.faces)" % BM) == f0 + 8
+            print('Edit Mode:', edit, '| faces:', fm, '| click chose one face:', one, '| E pulled it out:', pulled, '| I inset:', inset, '| thickness changed afterwards:', adjusted, a0, '→', a1)
+            must['Edit Mode: choose, extrude, inset'] = edit and fm and one and pulled and inset and adjusted
+            # loop cut: Ctrl + R, then click an edge the window sees (found with the window's own camera)
+            d = await pg.evaluate("__csBlender.drawn('%s')" % w1); cv = await pg.evaluate("__csBlender.canvas('%s')" % w1)
+            b1.ex("import json\nP = A._Pix({'w': %f, 'h': %f, 'cam': json.loads(%r)})\nbm = %s\nob = bpy.data.objects['Cube']\nbvh = A.BVHTree.FromBMesh(bm)\nmi = ob.matrix_world.inverted()\nE = None\nfor e in bm.edges:\n    m = ob.matrix_world @ ((e.verts[0].co + e.verts[1].co) / 2)\n    p = P.px(m)\n    if p and 40 < p[0] < %f - 40 and 70 < p[1] < %f - 40 and P.visible(bvh, mi, m):\n        E = [p[0], p[1]]\n        break" % (cv['w'], cv['h'], json.dumps(d['req']['cam']), BM, cv['w'], cv['h']))
+            ep = b1.ev("E"); f1 = b1.ev("len(%s.faces)" % BM)
+            if not ep: print('   no visible edge found:', b1.ev("[len(bm.edges), sum(1 for e in bm.edges if P.px(ob.matrix_world @ ((e.verts[0].co + e.verts[1].co) / 2)))]"), d['req'], cv)
+            await pg.mouse.move(cv['x'] + ep[0], cv['y'] + ep[1]); await pg.keyboard.press('Control+r')
+            await until(pg, "__csBlender.tool('%s') === 'loopcut'" % w1)
+            await pg.mouse.click(cv['x'] + ep[0], cv['y'] + ep[1])
+            cut = await until_b(b1, "len(%s.faces) > %d" % (BM, f1))
+            if not cut: print('   loop cut: tool', await pg.evaluate("__csBlender.tool('%s')" % w1), '| toast:', await pg.evaluate("(document.querySelector('#toast') || {}).innerText || ''"), '| edge pixel', ep, '| faces', f1, b1.ev("len(%s.faces)" % BM))
+            await pg.mouse.move(cv['x'] + 30, cv['y'] + cv['h'] - 30); await pg.keyboard.press('1'); await pg.keyboard.press('b')
+            await pg.mouse.move(cv['x'] + 5, cv['y'] + 60); await pg.mouse.down(); await pg.mouse.move(cv['x'] + cv['w'] - 5, cv['y'] + cv['h'] - 5, steps=6); await pg.mouse.up()
+            boxed = await until_b(b1, "tuple(bpy.context.tool_settings.mesh_select_mode)[0] and sum(v.select for v in %s.verts) >= 6" % BM)
+            nv, tv = b1.ev("sum(v.select for v in %s.verts)" % BM), b1.ev("len(%s.verts)" % BM)
+            await shot(pg, 'bl38_6_edit.png')
+            await pg.keyboard.press('Tab')
+            back = await until_b(b1, "bpy.context.mode == 'OBJECT'") and await until(pg, "(() => { const r = document.querySelector('.obj-m3d[data-id=\"%s\"] .bl-edit'); return r && r.hidden; })()" % w1)
+            print('Ctrl + R loop cut:', cut, '| B box chose the visible points:', boxed, nv, 'of', tv, '| Tab back to Object Mode:', back)
+            must['Edit Mode: loop cut, box, back'] = cut and boxed and nv < tv and back
+            # Blender's menus: Add → Mesh → Monkey
+            await pg.click('.obj-m3d[data-id="%s"] .bl-tools .bl-txt:has-text("Menus")' % w1)
+            await pg.hover('.menu button:has-text("Add")'); await pg.wait_for_timeout(300)
+            await pg.hover('.menu.sub button:has-text("Mesh")'); await pg.wait_for_timeout(300)
+            await pg.click('.menu.sub button:has-text("Monkey")')
+            monkey = await until_b(b1, "any(o.type == 'MESH' and o.data.vertices and len(o.data.vertices) == 507 for o in bpy.data.objects)")
+            print('Blender’s menus: Add → Mesh → Monkey:', monkey)
+            must['Blender’s menus'] = monkey
+            # lists in Blender's panels: Add Vertex Group, rename it
+            b1.ex("[o.select_set(False) for o in bpy.data.objects]; c = bpy.data.objects['Cube']; c.select_set(True); bpy.context.view_layer.objects.active = c")
+            await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Blender’s panels"]' % w1)
+            P = '.obj-m3d[data-id="%s"] .blp' % w1
+            await until(pg, "(() => { const p = document.querySelector('%s'); return p && !p.hidden && /Cube/.test(p.innerText); })()" % P, 15)
+            await pg.click(P + ' .blp-tab:has-text("Mesh")')
+            await until(pg, "[...document.querySelectorAll('%s .blp-btn')].some(b => /Add Vertex Group/.test(b.textContent))" % P, 10)
+            await pg.click(P + ' .blp-btn:has-text("Add Vertex Group")')
+            vg = await until_b(b1, "len(bpy.data.objects['Cube'].vertex_groups) == 1")
+            await until(pg, "[...document.querySelectorAll('%s .blp-lrow')].some(r => r.textContent === 'Group')" % P, 10); await pg.wait_for_timeout(600)
+            await pg.dblclick(P + ' .blp-lrow:has-text("Group")')
+            await until(pg, "document.activeElement && document.activeElement.closest && !!document.activeElement.closest('.blp-lrow')", 5)
+            await pg.keyboard.press('Control+A'); await pg.keyboard.type('Arm'); await pg.keyboard.press('Enter')
+            ren = await until_b(b1, "[g.name for g in bpy.data.objects['Cube'].vertex_groups] == ['Arm']")
+            await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Blender’s panels"]' % w1)
+            print('a list in Blender’s panels: vertex group added:', vg, '| renamed:', ren)
+            must['lists in the panels'] = vg and ren
+            # Blender draws the window even when its own 3D View doesn't redraw (minimised): its draw handler taken away
+            b1.ex("bpy.types.SpaceView3D.draw_handler_remove(A._portal_handle, 'WINDOW'); A._portal_handle = None")
+            n2 = (await pg.evaluate("__csBlender.portal('%s')" % w1) or {}).get('n', 0)
+            box = await (await pg.query_selector('.obj-m3d[data-id="%s"] canvas.v3-canvas' % w1)).bounding_box()
+            await pg.mouse.move(box['x'] + box['width'] * 0.6, box['y'] + box['height'] * 0.75); await pg.mouse.down(); await pg.mouse.move(box['x'] + box['width'] * 0.6 + 80, box['y'] + box['height'] * 0.7, steps=6); await pg.mouse.up()
+            nomin = await until(pg, "(() => { const p = __csBlender.portal('%s'); return p && p.n > %d; })()" % (w1, n2), 15)
+            if not nomin: print('   minimised: tool', await pg.evaluate("__csBlender.tool('%s')" % w1), '| drawn', await pg.evaluate("__csBlender.drawn('%s')" % w1), '| n before', n2)
+            b1.ex("A._portal_handle = bpy.types.SpaceView3D.draw_handler_add(A._portal_draw, (), 'WINDOW', 'POST_PIXEL')")
+            print('pictures without Blender’s own redraw (like minimised):', nomin)
+            must['drawing while minimised'] = nomin
+
             # 7. another page: a window for the same Blender (Werkstatt); back to the first page: both still show it
             await pg.click('#tree .t-row:has-text("Notizen")'); await pg.wait_for_timeout(800)
             await pg.click('.rtab:has-text("Blender")'); await pg.wait_for_timeout(200)
@@ -285,6 +384,22 @@ async def main():
             await pg.mouse.move(cx, cy); await pg.mouse.down(); await pg.mouse.move(cx - 100, cy, steps=6); await pg.mouse.up()
             still = await until(pg, "(() => { const p = __csBlender.portal('%s'); return p && p.n > %d; })()" % (w1, n1), 15)
             await shot(pg, 'bl38_3_one_closed.png')
+            # 11. a Blender with an older add-on (installed like a user does): the app updates it with one click
+            old = os.path.join(tmp, 'cortex_scribe_link.zip')
+            src = (ROOT / 'blender-addon/cortex_scribe_link/__init__.py').read_text()
+            with zipfile.ZipFile(old, 'w') as z:
+                z.writestr('cortex_scribe_link/__init__.py', re.sub(r'"version": \(\d+, \d+, \d+\)', '"version": (1, 2, 9)', src))
+                z.writestr('cortex_scribe_link/blender_manifest.toml', (ROOT / 'blender-addon/cortex_scribe_link/blender_manifest.toml').read_text())
+            b3 = Blender().start('werkstatt', os.path.join(tmp, 'Alt.blend'), addon_zip=old)
+            seen = await until(pg, "__csBlender.links().some(l => l.file === 'Alt.blend' && l.addon === '1.2.9')", 40)
+            await pg.click('.rtab:has-text("Blender")'); await pg.wait_for_timeout(300)
+            offer = await until(pg, "[...document.querySelectorAll('.ribbon button.tb')].some(b => b.textContent.includes('Update add-on'))")
+            if offer: await pg.click('.ribbon button.tb:has-text("Update add-on")')
+            updated = await until(pg, "__csBlender.links().some(l => l.file === 'Alt.blend' && l.addon === '1.3.0' && l.state === 'on')", 40)
+            inb = b3.ev("list(__import__('sys').modules['cortex_scribe_link'].bl_info['version'])")
+            b3.stop()
+            print('an older add-on (1.2.9): the app offers Update:', seen and offer, '| Blender switched to', inb, '| connected again:', updated)
+            must['one-click add-on update'] = seen and offer and updated and inb == [1, 3, 0]
             print('Motor closed: its window says so:', gone, await pg.evaluate("document.querySelector('.obj-m3d[data-id=\"%s\"] .bl-st').innerText" % w2), '| shows its saved picture:', kept, '| Werkstatt keeps going:', still)
             must['one Blender closed'] = gone and kept and still
             await br.close()

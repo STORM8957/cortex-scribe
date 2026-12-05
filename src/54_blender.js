@@ -155,7 +155,7 @@ function blFileChanged(L, was) {       // Save As in Blender: the windows tied t
 }
 function blMessage(L, m) {
   if (m.type === 'welcome') {
-    L.state = 'on'; L.info = m; BL.err = ''; prefs.set('blenderUsed', true);
+    L.state = 'on'; L.info = m; BL.err = ''; prefs.set('blenderUsed', true); L.mode = m.mode || 'OBJECT'; L.selmode = m.selmode;
     blRefresh(); blBindWaiting();
   } else if (m.type === 'error') {
     if (m.why === 'code') {
@@ -189,6 +189,7 @@ function blMessage(L, m) {
   else if (m.type === 'sel') { L.sel = new Set(m.sel || []); L.act = m.act || null; blHighlight(L); blRedraw(L); blRefreshBars(); }
   else if (m.type === 'frame') { L.frame = { frame: m.frame, fstart: m.fstart, fend: m.fend, playing: !!m.playing, anim: m.anim }; blRefreshBars(); if (rtab === 'blender') blRibbonFrame(); }
   else if (m.type === 'panels') blPanMessage(L, m);       // Blender's panels (55_blpanels.js)
+  else if (m.type === 'mode') blEditMsg(L, m);            // Object / Edit Mode (57_bledit.js)
   else if (m.type === 'view') {
     L.view = m;
     if (now() - L.lastSend > 400) for (const { o, v } of blWindows((x) => !!x.blFollow)) if (blLinkOf(o) === L) blFollowView(L, o, v);
@@ -231,14 +232,18 @@ function blFovFor(id, W, H) {
   const cam = blCamOf(o, L), ob = cam && L.objs.get(cam);
   return ob ? blCamFovy(ob, W / H) : blViewFov(L, W / H);
 }
+/* the window's camera as Blender takes it: its own orbit view (angle, flat), or the Blender camera it looks through */
+function blViewReq(o, L, v) {
+  const camName = blCamOf(o, L);
+  return camName ? { blcam: camName } : { cam: { th: +v.st.th.toFixed(5), ph: +v.st.ph.toFixed(5), dist: +v.st.dist.toFixed(5), tgt: [v.st.tgt.x, v.st.tgt.y, v.st.tgt.z].map((x) => +x.toFixed(5)), fov: v.st.fov > 1 && v.st.fov < 170 ? +v.st.fov.toFixed(4) : 40, ...(v.st.ortho > 0 ? { ortho: +v.st.ortho.toFixed(5) } : {}) } };
+}
 function blPortal(win, id, v, W, H, peek) {
   const o = doc && doc.objs[id], L = blLinkOf(o);
   if (!blIsOn(L) || !L.conn || !L.info || !L.info.portal || !blPortalFits(o) || !v.st.tgt) return null;
   BL.views.set(win, { v, port: L.port });
   const p = L.pics.get(win);
   if (!peek) {
-    const camName = blCamOf(o, L);
-    const req = camName ? { blcam: camName } : { cam: { th: +v.st.th.toFixed(5), ph: +v.st.ph.toFixed(5), dist: +v.st.dist.toFixed(5), tgt: [v.st.tgt.x, v.st.tgt.y, v.st.tgt.z].map((x) => +x.toFixed(5)), fov: v.st.fov > 1 && v.st.fov < 170 ? +v.st.fov.toFixed(4) : 40, ...(v.st.ortho > 0 ? { ortho: +v.st.ortho.toFixed(5) } : {}) } };
+    const req = blViewReq(o, L, v);
     req.w = W; req.h = H; if (o.xray) req.xray = true;
     const key = JSON.stringify(req);
     let s = L.sent.get(win);
@@ -403,6 +408,7 @@ function blPick(L, v, e) {
 }
 function blClick(id, e, v) {
   const o = doc && doc.objs[id], L = blLinkOf(o); if (!blRoot(o) || !blIsOn(L) || (cur && cur.ro)) return;
+  if (blIsEdit(L) && blCanEdit(L)) return blEditClick(id, e, v);      // Edit Mode: Blender picks the point / edge / face
   const p = blPick(L, v, e); if (!p) return;
   if (e.shiftKey) { if (!p.name) return; if (L.sel.has(p.name)) L.sel.delete(p.name); else { L.sel.add(p.name); L.act = p.name; } blSend(L, { type: 'select', names: [p.name], mode: 'toggle' }); }
   else { L.sel = new Set(p.name ? [p.name] : []); L.act = p.name; blSend(L, { type: 'select', names: p.name ? [p.name] : [], mode: 'set' }); }
@@ -411,7 +417,8 @@ function blClick(id, e, v) {
 /* the Move, Turn and Size tools: drag the chosen objects (or the one under the pointer); Blender follows live */
 function blToolDown(id, e, v) {
   const o = doc && doc.objs[id], L = blLinkOf(o); if (!blRoot(o) || !blIsOn(L) || (cur && cur.ro)) return null;
-  const tool = blTool(id); if (tool === 'view') return null;
+  if (blIsEdit(L) && blCanEdit(L)) return blEditToolDown(id, e, v);
+  const tool = blTool(id); if (!['move', 'turn', 'size'].includes(tool)) return null;
   const T = V3.T, p = blPick(L, v, e); if (!p) return null;
   if (p.name && !L.sel.has(p.name)) { L.sel = new Set([p.name]); L.act = p.name; blSend(L, { type: 'select', names: [p.name], mode: 'set' }); blHighlight(L); }
   const names = [...L.sel].filter((n) => L.objs.has(n)); if (!names.length) return null;
@@ -697,17 +704,30 @@ function blDecorate(el) {
   const cams = tb('video', 'Blender’s cameras: look through one, or a window for each', (e) => openMenu(e.currentTarget, blCamItems(id())));
   const fol = tb('eye', 'Follow Blender’s view (both ways)', () => { const o = doc.objs[id()]; if (o) blFollow(id(), !o.blFollow); });
   const pans = tb('sliders', 'Blender’s panels: Object, Modifiers, Material, Render… (N)', () => blPanToggle(id()));
+  const editB = h('button', { class: 'bl-txt', title: 'Edit Mode: change the points, edges and faces of the chosen mesh (Tab)', onclick: () => blEditMode(id(), 'EDIT') }, 'Edit');
+  const menusB = h('button', { class: 'bl-txt', title: 'Blender’s menus: Select, Add, Object / Mesh…', onclick: (e) => blMenus(id(), e.currentTarget) }, 'Menus');
+  const tt = (label, title, fn) => h('button', { class: 'bl-txt', title, onclick: fn }, label);
+  const selm = h('div', { class: 'bl-seg', role: 'group', 'aria-label': 'Choose' }, [['vert', 'Vertex', 'Points (1)'], ['edge', 'Edge', 'Edges (2)'], ['face', 'Face', 'Faces (3)']]
+    .map(([k, l, t]) => { const b = tt(l, t, () => blSelMode(L(), k)); b.dataset.sm = k; return b; }));
+  const etools = h('div', { class: 'bl-seg', role: 'group', 'aria-label': 'Tool' }, [['view', 'hand', 'Click to choose (Shift adds); drag to turn the view'], ['box', 'frame', 'Box (B): drag a box to choose'], ['move', 'move', 'Move (G)'], ['turn', 'rotate', 'Turn (R)'], ['size', 'fit', 'Size (S)']]
+    .map(([k, ic, t]) => { const b = tb(ic, t, () => blSetTool(id(), k)); b.dataset.tool = k; return b; }));
+  const erow = h('div', { class: 'bl-row bl-edit', hidden: true }, tt('Object', 'Back to Object Mode (Tab)', () => blEditMode(id(), 'OBJECT')), selm, etools,
+    tt('Extrude', 'Extrude (E), then drag to pull it out', () => blExtrude(id())), tt('Inset', 'Inset faces (I): drag sideways', () => { blSetTool(id(), 'inset'); toast('Drag sideways in the window: the inset follows.'); }),
+    tt('Bevel', 'Bevel (Ctrl + B): drag sideways', () => { blSetTool(id(), 'bevel'); toast('Drag sideways in the window: the bevel follows.'); }), tt('Loop cut', 'Loop cut (Ctrl + R): click an edge', () => { blSetTool(id(), 'loopcut'); toast('Click an edge: Blender cuts a loop across it.'); }),
+    tt('Mesh ▾', 'All mesh tools', (e) => openMenu(e.currentTarget, blMeshItems(id()))), menusB.cloneNode(true));
+  erow.lastChild.addEventListener('click', (e) => blMenus(id(), e.currentTarget));
   const play = tb('play', 'Play the animation', () => blPlay(L()));
   const slider = h('input', { type: 'range', class: 'bl-frame', min: 1, max: 250, value: 1, 'aria-label': 'Animation frame' });
   slider.addEventListener('input', () => blFrame(L(), +slider.value));
   const fr = h('span', { class: 'bl-fr' });
   const connect = h('button', { class: 'btn small primary bl-conn', onclick: () => { prefs.set('blenderUsed', true); if (blState() === 'code' || !prefs.get('blenderCode', '')) { rtab = 'blender'; prefs.set('rtab', 'blender'); buildRibbonTabs(); renderRibbon(); setTimeout(() => { const i = $('#blCode'); if (i) i.focus(); }, 50); } else blConnect(true); } }, 'Connect');
-  const top = h('div', { class: 'bl-row' }, h('span', { class: 'bl-dot' }), status, which, connect);
-  const edit = h('div', { class: 'bl-row bl-tools' }, tools, add, col, del, cams, fol, pans);
+  const upd = h('button', { class: 'btn small primary bl-conn', title: 'This Blender has an older Cortex Scribe add-on: update it', onclick: () => blUpdateAddon(L()) }, 'Update add-on');
+  const top = h('div', { class: 'bl-row' }, h('span', { class: 'bl-dot' }), status, which, connect, upd);
+  const edit = h('div', { class: 'bl-row bl-tools' }, tools, add, col, del, cams, fol, pans, editB, menusB);
   const anim = h('div', { class: 'bl-row bl-anim' }, play, slider, fr);
-  const bar = stop(h('div', { class: 'bl-bar', hidden: true }, top, edit, anim));
+  const bar = stop(h('div', { class: 'bl-bar', hidden: true }, top, edit, erow, anim));
   w.body.append(bar);
-  w.bl = { bar, status, which, connect, tools, edit, anim, play, slider, fr, fol, cams, col, del, add, pans };
+  w.bl = { bar, status, which, connect, upd, tools, edit, anim, play, slider, fr, fol, cams, col, del, add, pans, editB, menusB, erow, selm, etools };
   blPanMount(el);
   // G / R / S / Esc while the pointer is over a Blender window (like Blender)
   el.addEventListener('pointerenter', () => { BL.hover = id(); });
@@ -717,9 +737,11 @@ function blDecorate(el) {
    (delete), Shift + D (duplicate), H (hide), Alt + H (show all), A (choose all), Alt + A (choose nothing), the number
    pad's 1 / 3 / 7 (front, right, top; with Ctrl the other side), 5 (back to the window's own view) and 0 (the scene's camera) */
 document.addEventListener('keydown', (e) => {
-  if (!BL.hover || e.ctrlKey && !/^Numpad/.test(e.code) || e.metaKey) return;
+  if (!BL.hover || e.metaKey) return;
   const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
   const id = BL.hover, o = doc && doc.objs[id]; if (!blRoot(o) || (cur && cur.ro)) return;
+  if (blEditKey(id, e)) { e.preventDefault(); e.stopPropagation(); return; }      // Tab and Edit Mode's keys (57_bledit.js)
+  if (e.ctrlKey && !/^Numpad/.test(e.code)) return;
   const L = blLinkOf(o), key = e.key.toLowerCase(), go = (fn) => { e.preventDefault(); e.stopPropagation(); fn(); };
   if (!e.altKey && !e.shiftKey) { const k = { g: 'move', r: 'turn', s: 'size', escape: 'view' }[key]; if (k) return go(() => blSetTool(id, k)); }
   if (key === 'n' && !e.altKey && !e.shiftKey) return go(() => blPanToggle(id));
@@ -770,16 +792,25 @@ function blBar(el, o) {
     : st === 'connecting' ? 'Connecting to Blender…' : st === 'code' ? 'Type Blender’s code in the Blender tab' : 'Blender isn’t connected';
   b.which.hidden = ro || !(many > 1 || (many && !on));
   b.connect.hidden = on || many > 0 || !BlenderBridge.available || st === 'connecting';
-  b.edit.hidden = !on || ro;
+  b.upd.hidden = !on || ro || !blAddonOld(L);
+  const em = on && blIsEdit(L) && blCanEdit(L);
+  b.edit.hidden = !on || ro || em;
+  b.erow.hidden = !em || ro;
+  b.editB.hidden = !blCanEdit(L) || !(L.act && L.objs.get(L.act) && L.objs.get(L.act).e.t === 'MESH');
+  b.menusB.hidden = !blCanEdit(L);
   const t = blTool(el.dataset.id);
   for (const x of b.tools.children) x.setAttribute('aria-pressed', String(x.dataset.tool === t));
+  for (const x of b.etools.children) x.setAttribute('aria-pressed', String(x.dataset.tool === t));
+  const sm = (L && L.selmode) || [true, false, false];
+  for (const x of b.selm.children) x.setAttribute('aria-pressed', String(sm[{ vert: 0, edge: 1, face: 2 }[x.dataset.sm]]));
+  if (em) b.status.textContent = 'Blender · Edit Mode · ' + blLabel(L) + (L.act ? ' · “' + L.act + '”' : '') + (BLE.count != null ? ' · ' + BLE.count + ' chosen' : '');
   b.fol.setAttribute('aria-pressed', String(!!o.blFollow));
   b.pans.setAttribute('aria-pressed', String(blPanOn(o)));
   b.cams.hidden = !blCameras(L).length;
   const f = on && L.frame, anim = !!f && f.fend > f.fstart && f.anim !== false;      // anim: the scene has animation (older add-ons don't say)
   b.anim.hidden = !anim;
   if (anim) { b.slider.min = f.fstart; b.slider.max = f.fend; if (document.activeElement !== b.slider) b.slider.value = f.frame; b.fr.textContent = f.frame + ' / ' + f.fend; b.play.replaceChildren(svg(f.playing ? 'pause' : 'play')); b.play.title = f.playing ? 'Pause the animation' : 'Play the animation'; }
-  el.classList.toggle('bl-tool-' + 'move', t === 'move'); el.classList.toggle('bl-tool-turn', t === 'turn'); el.classList.toggle('bl-tool-size', t === 'size');
+  for (const k of ['move', 'turn', 'size', 'box', 'normal', 'inset', 'bevel', 'loopcut']) el.classList.toggle('bl-tool-' + k, t === k);
 }
 function blRefreshBars() { for (const { o, el } of blWindows()) blBar(el, o); }
 function blCamItems(id) {
@@ -801,9 +832,12 @@ function blMenuItems(o) {
   if (cur.ro) return items;
   items.push({ label: 'Settings… (Blender, view, spin, what it shows)', icon: 'cog', fn: () => winSettingsFor(id, findObjEl(id) || pointAnchor(innerWidth / 2, innerHeight / 3)) });
   if (!on) return [...items, { label: BlenderBridge.available ? 'Connect to Blender' : 'Blender works in the desktop app and the browser version', icon: 'link', fn: () => { if (BlenderBridge.available) { prefs.set('blenderUsed', true); blConnect(true); } } }, { label: 'How to set it up', icon: 'info', fn: blHelp }, { sep: true }];
+  if (blIsEdit(L) && blCanEdit(L)) return [...items, ...blMeshItems(id).slice(1), { label: 'Blender’s menus…', icon: 'menu', fn: () => blMenus(id, findObjEl(id) || pointAnchor(innerWidth / 2, innerHeight / 3)) }, { sep: true }];
   const n = blSelNames(L), nsel = n.length;
   items.push(
     { label: blPanOn(o) ? 'Hide Blender’s panels (N)' : 'Blender’s panels: Object, Modifiers, Material… (N)', icon: 'sliders', fn: () => blPanToggle(id) },
+    ...(blCanEdit(L) && L.act && L.objs.get(L.act) && L.objs.get(L.act).e.t === 'MESH' ? [{ label: 'Edit Mode: points, edges, faces (Tab)', icon: 'edit', fn: () => blEditMode(id, 'EDIT') }] : []),
+    ...(blCanEdit(L) ? [{ label: 'Blender’s menus: Select, Add, Object…', icon: 'menu', fn: () => blMenus(id, findObjEl(id) || pointAnchor(innerWidth / 2, innerHeight / 3)) }] : []),
     { label: 'Tool', icon: 'pointer', sub: () => [['view', 'Look around (Esc)'], ['move', 'Move (G)'], ['turn', 'Turn (R)'], ['size', 'Size (S)']].map(([k, l]) => ({ label: l, checked: blTool(id) === k, fn: () => blSetTool(id, k) })) },
     { label: 'Add an object', icon: 'plus', sub: () => BL_ADD.map(([k, l]) => ({ label: l, fn: () => blAdd(L, k) })) },
     { label: nsel ? 'Chosen: ' + (nsel === 1 ? '“' + n[0] + '”' : nsel + ' objects') : 'Chosen objects (click one first)', icon: 'pointer', sub: () => [
@@ -928,6 +962,8 @@ function blRibbon(add, ro) {
     if (BL.err) add(h('span', { class: 'rlabel bl-err' }, BL.err));
   } else if (on) {
     add(rb('unlink', 'Disconnect from Blender', blDisconnect, { text: 'Disconnect' }));
+    const old = all.find((x) => blAddonOld(x));
+    if (old) add(rb('refresh', 'A Blender here has an older Cortex Scribe add-on: update it', () => blUpdateAddon(old), { text: 'Update add-on' }));
     if (blList().some((x) => x.state === 'code')) add(h('span', { class: 'rlabel bl-err' }, 'Another Blender asks for its code: '), h('input', { class: 'bl-codein', id: 'blCode', inputmode: 'numeric', maxlength: 6, placeholder: '123456', 'aria-label': 'Code from the other Blender', onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') blCodeGo(); } }), rb('link', 'Connect with this code', blCodeGo, { text: 'Connect' }));
   }
   add(rsep());
@@ -1018,7 +1054,10 @@ setTimeout(() => { if (BlenderBridge.available && prefs.get('blenderUsed', false
    Without a port: the Blender of the chosen/first window (the ribbon's) */
 window.__csBlender = {
   get state() { return blState(); }, get info() { const L = blCurLink(); return L && L.info; }, get err() { return BL.err; },
-  links: () => blList().map((L) => ({ port: L.port, state: L.state, file: blFile(L), portal: !!(L.info && L.info.portal), objs: L.objs.size })),
+  links: () => blList().map((L) => ({ port: L.port, state: L.state, file: blFile(L), portal: !!(L.info && L.info.portal), objs: L.objs.size, addon: L.info && L.info.addon, mode: L.mode })),
+  screenAt(id, p) { const v = w3View(id); if (!v || !v.st.tgt) return null; const r = v.cv.getBoundingClientRect(), c = new V3.T.Vector3(...p).project(camSetup(v.st, r.width, r.height)); return [r.left + (c.x + 1) / 2 * r.width, r.top + (1 - c.y) / 2 * r.height]; },
+  focus(id) { const o = doc && doc.objs[id]; if (o && view.kind === 'board') view.focusBox({ x: o.x, y: o.y, w: o.w, h: o.h }, null, 60); },
+  canvas(id) { const v = w3View(id); if (!v) return null; const r = v.cv.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; },
   L(port) { return port ? BL.links.get(port) : blCurLink(); },
   names(port) { const L = this.L(port); return L ? [...L.objs.keys()].sort() : []; },
   shown(port) { const L = this.L(port); return L ? [...L.objs.values()].filter((o) => o.meshes.length && o.e.vis).map((o) => o.e.n).sort() : []; },

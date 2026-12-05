@@ -52,6 +52,7 @@
 54_blender.js
 55_blpanels.js
 56_winset.js
+57_bledit.js
 31_backup.js
 26_rest.js
 99_end.html

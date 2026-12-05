@@ -121,6 +121,23 @@ function blPanItem(x, ctx, inHead) {
   if (x.k === 'opm') return h('button', { class: 'blp-btn blp-opm', disabled: ctx.ro, onclick: (e) => openMenu(e.currentTarget, [{ label: x.n, header: true }, ...(x.it || []).map(([v, n]) => ({ label: n, fn: () => blPanOp(ctx, x.op, { ...(x.pr || {}), [x.prop]: v }) }))]) }, svg('plus'), x.n);
   if (x.k === 'pe') return h('button', { class: 'blp-btn seg' + (x.on ? ' on' : ''), disabled: ctx.ro || !x.a, onclick: () => blPanSet(ctx, x.a, x.val) }, x.n);
   if (x.k === 'slot') return h('button', { class: 'blp-slot' + (x.on ? ' on' : ''), disabled: ctx.ro, onclick: () => blPanSet(ctx, x.a, x.i) }, svg('palette'), x.n);
+  if (x.k === 'list') {        // a list like Blender's (vertex groups, shape keys, UV maps…): click to make one active, double-click to rename
+    const box = h('div', { class: 'blp-list', role: 'listbox' });
+    (x.it || []).forEach((row, i) => {
+      const name = h('span', { class: 'blp-lname' }, row.n);
+      const r = h('div', { class: 'blp-lrow' + (i === x.act ? ' on' : ''), role: 'option', 'aria-selected': String(i === x.act), title: row.a ? 'Double-click to rename' : '', onclick: () => { if (x.aa && i !== x.act) blPanSet(ctx, x.aa, i); } }, name);
+      if (row.v) { const v = blPanItem({ ...row.v, n: '' }, ctx, true); if (v) r.append(v); }
+      if (row.a && !ctx.ro) r.addEventListener('dblclick', () => {
+        const inp = h('input', { class: 'blp-text', value: row.n, 'aria-label': 'Name' });
+        name.replaceWith(inp); inp.focus(); inp.select();
+        inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = row.n; inp.blur(); } });
+        inp.addEventListener('blur', () => { if (inp.value.trim() && inp.value !== row.n) blPanSet(ctx, row.a, inp.value.trim()); inp.replaceWith(name); });
+      });
+      box.append(r);
+    });
+    if (!(x.it || []).length) box.append(h('div', { class: 'blp-lrow dim' }, '(empty)'));
+    return box;
+  }
   if (x.k === 'sub') {
     const p = { id: x.id, n: x.n, closed: x.closed, hd: x.hd, c: x.c };
     return blPanPanel(p, ctx, 1);

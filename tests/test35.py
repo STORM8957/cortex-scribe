@@ -321,9 +321,18 @@ async def main():
                 await pg.evaluate("document.querySelector('%s input.blp-color[aria-label=\"Base Color\"]').dispatchEvent(new Event('change'))" % P)
             colb = col_ok and await until_b(bl, "[round(x, 2) for x in bpy.data.objects['Cube'].active_material.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value][:3] == [1.0, 0.0, 0.0]")
             await shot(pg, 'bl_3_panels.png')
+            await pg.click(P + ' .blp-tab:has-text("Constraints")')
+            await until(pg, "!!document.querySelector('%s .blp-btn.blp-opm')" % P)
+            await pg.click(P + ' .blp-btn.blp-opm:has-text("Add Object Constraint")'); await pg.click('.menu button:has-text("Copy Location")')
+            con = await until_b(bl, "[c.type for c in bpy.data.objects['Cube'].constraints] == ['COPY_LOCATION']")
+            await until(pg, "!!document.querySelector('%s select.blp-sel[aria-label=\"Target\"]')" % P)
+            await pg.select_option(P + ' select.blp-sel[aria-label="Target"]', 'Ball')
+            tgt = await until_b(bl, "bpy.data.objects['Cube'].constraints[0].target == bpy.data.objects['Ball']")
+            await pg.click(P + ' .blp-btn.danger:has-text("Delete")')
+            gone = await until_b(bl, "len(bpy.data.objects['Cube'].constraints) == 0")
             await pg.click('.obj-m3d[data-id="%s"] .bl-b[title^="Blender’s panels"]' % wid)
-            print('Blender’s panels:', pan, '| location in Blender:', locx, '| a modifier added:', modok, '| its levels:', lev, '| the material’s colour:', colb)
-            must['Blender’s panels'] = pan and locx and modok and lev and colb
+            print('Blender’s panels:', pan, '| location in Blender:', locx, '| a modifier added:', modok, '| its levels:', lev, '| the material’s colour:', colb, '| a constraint added, its target, deleted:', con, tgt, gone)
+            must['Blender’s panels'] = pan and locx and modok and lev and colb and con and tgt and gone
 
             # 14. the page reloaded: connects again by itself, and the camera window still looks through "Top"
             keys0 = await pg.evaluate("Object.keys(localStorage).sort()"); url0 = pg.url

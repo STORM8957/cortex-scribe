@@ -17,7 +17,7 @@
 bl_info = {
     "name": "Cortex Scribe link",
     "author": "Kawi (STORM8957)",
-    "version": (1, 2, 0),
+    "version": (1, 3, 0),
     "blender": (3, 3, 0),
     "location": "3D View > Sidebar (N) > Cortex Scribe",
     "description": "Show this scene live in Cortex Scribe (Blender draws the windows) and change it from there",
@@ -594,6 +594,8 @@ class Link:
                 "port": self.srv.port if self.srv else 0, "portal": portal_ok(),
                 "camera": sc.camera.name if sc.camera else None, "lens": round(view3d()[2].lens, 3) if view3d() else 50,
                 "shading": view3d()[2].shading.type if view3d() else "SOLID",
+                "mode": bpy.context.mode, "selmode": list(bpy.context.tool_settings.mesh_select_mode), "edit": True,
+                "addon": ".".join(str(x) for x in bl_info["version"]), "update": True,
                 "frame": sc.frame_current, "fstart": sc.frame_start, "fend": sc.frame_end, "fps": sc.render.fps / max(1e-6, sc.render.fps_base), "anim": has_anim(sc),
                 "playing": self.playing, "scripts": allow_scripts(), "sid": self.sid}
 
@@ -675,6 +677,11 @@ class Link:
             if getattr(self, "_path", None) is not None:
                 self.srv.broadcast(dict(self.info(), type="info"))
             self._path = pk
+        mk = (bpy.context.mode, tuple(bpy.context.tool_settings.mesh_select_mode))
+        if mk != getattr(self, "_mode", None):            # Object / Edit Mode, and points / edges / faces
+            self._mode = mk
+            self.scene_tick += 1
+            self.srv.broadcast({"type": "mode", "mode": mk[0], "selmode": list(mk[1])})
         if now - getattr(self, "_anim_t", 0) > 1:          # does the scene have animation? (looked at once a second)
             self._anim_t, self._anim = now, has_anim(sc)
         fk = (sc.frame_current, sc.frame_start, sc.frame_end, self.playing, getattr(self, "_anim", False))
@@ -754,6 +761,17 @@ class Link:
             return
         self.portal_area, self.portal_region = area.as_pointer(), reg.as_pointer()
         area.tag_redraw()
+        if not getattr(self, "kick_t", 0):
+            self.kick_t = now
+        # Blender's window isn't drawing (minimised, or behind a full-screen app): draw the windows from here instead
+        if now - self.kick_t > 0.5 and now - getattr(self, "drawn_t", 0) > 0.5:
+            try:
+                with bpy.context.temp_override(window=found[0], area=area, region=reg):
+                    self.portal_draw(forced=True)
+                self.kick_t = 0
+            except Exception:
+                traceback.print_exc()
+                self.kick_t = now
 
     def render_view(self, ctx, v):
         import gpu
@@ -776,17 +794,7 @@ class Link:
             self.offs[key] = off
         sp = ctx.space_data
         cam = bpy.data.objects.get(v.blcam) if v.blcam else None
-        if cam is not None and cam.type == "CAMERA":
-            view = cam.matrix_world.inverted()
-            proj = cam.calc_matrix_camera(ctx.evaluated_depsgraph_get(), x=v.w, y=v.h)
-        else:
-            loc, rot, dist = view_from_orbit(v.cam)
-            eye = loc + rot @ Vector((0, 0, dist))
-            view = (Matrix.Translation(eye) @ rot.to_matrix().to_4x4()).inverted()
-            if v.cam.get("ortho", 0) > 0:      # a flat view: ortho = the width of the longer side
-                proj = orthographic(float(v.cam["ortho"]), v.w / v.h, sp.clip_end)
-            else:
-                proj = perspective(float(v.cam.get("fov") or 40), v.w / v.h, max(1e-3, sp.clip_start), max(sp.clip_end, sp.clip_start + 1))
+        view, proj = win_matrices(v.cam, v.blcam, v.w, v.h, sp, ctx.evaluated_depsgraph_get())
         ov, sh = sp.overlay, sp.shading
         hide = cam is not None and cam.type == "CAMERA" and ov.show_extras     # through a camera: don't draw the camera itself
         xray = v.xray and not sh.show_xray                                     # the window's X-ray: Blender's own
@@ -806,10 +814,11 @@ class Link:
         px = np.asarray(buf, np.uint8).reshape(v.h, v.w, 4)[::-1, :, :3]
         return png_rgb(np.ascontiguousarray(px), v.w, v.h)
 
-    def portal_draw(self):
+    def portal_draw(self, forced=False):
         ctx = bpy.context
         if not self.views or not ctx.area or ctx.area.as_pointer() != self.portal_area or not ctx.region or ctx.region.as_pointer() != self.portal_region:
             return
+        self.drawn_t = time.time()
         t0 = time.time()
         for v in list(self.views.values()):
             if not self.pending(v, time.time()):
@@ -827,6 +836,7 @@ class Link:
                 continue
             head = json.dumps({"type": "pic", "win": v.win, "n": v.n, "key": v.key, "w": v.w, "h": v.h}).encode()
             v.sent_n, v.inflight, v.sent_t, v.last_t = v.n, True, time.time(), time.time()
+            self.kick_t = 0
             v.c.send_bin(b"CSF1" + struct.pack(">I", len(head)) + head + data)
 
     def step_play(self):
@@ -1003,6 +1013,90 @@ class Link:
             if v and v.sent_n == m.get("n"):
                 v.inflight = False
             return
+        elif t == "emode":     # Object Mode ↔ Edit Mode (the active object)
+            res["mode"] = set_mode("EDIT" if m.get("to") == "EDIT" else "OBJECT")
+            undo_push("Edit Mode (Cortex Scribe)")
+        elif t == "eselmode":  # points, edges or faces
+            kind = {"vert": "VERT", "edge": "EDGE", "face": "FACE"}.get(m.get("what"), "VERT")
+            run_bl_op("mesh.select_mode", {"type": kind, "use_extend": bool(m.get("extend"))})
+        elif t == "epick":     # a click in the window in Edit Mode
+            res.update(edit_pick(m))
+            undo_push("Loop cut (Cortex Scribe)" if res.get("loopcut") else "Select (Cortex Scribe)")
+        elif t == "ebox":      # a box dragged in the window in Edit Mode
+            res.update(edit_box(m))
+            undo_push("Box select (Cortex Scribe)")
+        elif t == "edrag":     # Move / Turn / Size / pull of the chosen points
+            ph = m.get("phase")
+            if ph == "start":
+                self.edrag = EditDrag(m)
+                res["pivot"] = list(self.edrag.pivot)
+            elif ph in ("move", "end") and getattr(self, "edrag", None):
+                self.edrag.apply(float(m.get("dx", 0)), float(m.get("dy", 0)))
+                if ph == "end":
+                    undo_push({"move": "Move", "turn": "Turn", "size": "Size", "normal": "Extrude"}.get(self.edrag.tool, "Move") + " (Cortex Scribe)")
+                    self.edrag = None
+            elif ph == "cancel" and getattr(self, "edrag", None):
+                self.edrag.cancel()
+                self.edrag = None
+        elif t == "eop":       # a mesh tool (extrude, subdivide, merge, delete…)
+            res.update(edit_op(str(m.get("op", "")), m.get("args")))
+            undo_push(str(m.get("op", "")).replace("_", " ").capitalize() + " (Cortex Scribe)")
+        elif t == "eadj":      # an amount being set (inset, bevel, subdivide, loop cut…): Blender undoes the last try and does it again
+            ph = m.get("phase")
+            if ph == "start":
+                undo_push("Before %s (Cortex Scribe)" % m.get("op"))
+                self.eadj = {"op": str(m.get("op", "")), "done": False}
+                if m.get("w") and m.get("h"):      # how big one pixel of the window is at the chosen part (for amounts set by dragging)
+                    try:
+                        res["upp"] = EditDrag(dict(m, tool="move")).upp
+                    except Exception:
+                        pass
+            elif ph == "value" and getattr(self, "eadj", None):
+                if self.eadj["done"]:
+                    with bpy.context.temp_override(**v3d_override()):
+                        bpy.ops.ed.undo()
+                try:
+                    res.update(edit_op(self.eadj["op"], m.get("args")))
+                    self.eadj["done"] = True
+                finally:
+                    undo_push(self.eadj["op"].capitalize() + " (Cortex Scribe)")
+            elif ph == "redo":     # change the amount of what was just done (like Blender's Adjust Last Operation)
+                with bpy.context.temp_override(**v3d_override()):
+                    bpy.ops.ed.undo()
+                res.update(edit_op(str(m.get("op", "")), m.get("args")))
+                undo_push(str(m.get("op", "")).capitalize() + " (Cortex Scribe)")
+            elif ph == "end":
+                self.eadj = None
+        elif t == "update":    # a newer add-on from Cortex Scribe (the one inside the app): written over this one, then reloaded
+            if not allow_scripts():
+                raise RuntimeError("Updating from Cortex Scribe is switched off in Blender (N panel → Cortex Scribe → Allow scripts).")
+            py, toml = str(m.get("py", "")), str(m.get("toml", ""))
+            if "bl_info" not in py or "def register" not in py or len(py) > 2_000_000:
+                raise RuntimeError("That isn't the Cortex Scribe add-on")
+            compile(py, "__init__.py", "exec")          # it must at least be valid Python
+            here = os.path.dirname(os.path.abspath(__file__))
+            for fname, text in (("__init__.py", py), ("blender_manifest.toml", toml)):
+                if not text or (fname.endswith(".toml") and not os.path.exists(os.path.join(here, fname))):
+                    continue
+                tmp = os.path.join(here, fname + ".new")
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.replace(tmp, os.path.join(here, fname))
+            res["reload"] = True
+            bpy.app.timers.register(_reload_self, first_interval=0.6)
+        elif t == "menus":     # Blender's menus for the mode it is in
+            ops = set()
+            res["menus"] = blender_menus(ops)
+            res["mode"] = bpy.context.mode
+            c.menu_ops = ops
+        elif t == "mop":       # a command from Blender's menus (only one they listed)
+            op = str(m.get("op", ""))
+            if op not in getattr(c, "menu_ops", set()):
+                raise RuntimeError("That isn't in Blender's menus")
+            kw = {k: (set(v) if isinstance(v, list) else v) for k, v in (m.get("pr") or {}).items() if isinstance(k, str) and v is not None}
+            run_bl_op(op, kw)
+            undo_push(_op_name(op) + " (Cortex Scribe)")
+            res["name"] = _op_name(op)
         elif t == "shading":   # Blender's 3D View's shading (the windows show what it shows)
             found = view3d()
             if found and m.get("mode") in ("WIREFRAME", "SOLID", "MATERIAL", "RENDERED"):
@@ -1023,7 +1117,7 @@ class Link:
             self.panels_soon()
         elif t == "pop":       # a button of Blender's panels
             op = str(m.get("op", ""))
-            if op not in c.pan_ops or not (op == "cs.material_new" or _op_ok(op)):
+            if op not in c.pan_ops or not (op.startswith("cs.") or _op_ok(op)):
                 raise RuntimeError("That button isn't in the panels")
             res["name"] = panel_op(op, m.get("pr") if isinstance(m.get("pr"), dict) else {}, bpy.context.view_layer.objects.active)
             undo_push(res["name"] + " (Cortex Scribe)")
@@ -1042,7 +1136,8 @@ class Link:
 # records what it would draw (properties, labels, buttons, rows and columns) and sends that as JSON. Values come
 # back as "pset" (a property by its data path) and buttons as "pop" (only buttons a panel showed). Modifiers and
 # the material's surface are drawn by Blender's C code, so they are listed here from Blender's data instead.
-PANEL_TABS = [("object", "Object"), ("modifier", "Modifiers"), ("data", "Data"), ("material", "Material"), ("physics", "Physics"),
+PANEL_TABS = [("object", "Object"), ("modifier", "Modifiers"), ("constraint", "Constraints"), ("data", "Data"), ("material", "Material"),
+              ("particle", "Particles"), ("physics", "Physics"),
               ("scene", "Scene"), ("world", "World"), ("render", "Render"), ("output", "Output")]
 ID_COLL = {"OBJECT": "objects", "SCENE": "scenes", "WORLD": "worlds", "MATERIAL": "materials", "MESH": "meshes", "CAMERA": "cameras",
            "LIGHT": "lights", "CURVE": "curves", "ARMATURE": "armatures", "LATTICE": "lattices", "META": "metaballs", "VOLUME": "volumes",
@@ -1157,7 +1252,17 @@ class _Rec:
         return op
 
     def operator_enum(self, operator, property, **k): self.operator_menu_enum(operator, property)
-    def menu(self, *a, **k): pass
+    def menu(self, menu, text=None, **k): self.items.append(("menu", str(menu), text))
+    def menu_contents(self, menu): self.items.append(("menuc", str(menu)))
+
+    def template_list(self, listtype_name, list_id="", dataptr=None, propname="", active_dataptr=None, active_propname="", *a, **k):
+        self.items.append(("list", dataptr, propname, active_dataptr, active_propname))
+
+    def template_shape_key_tree(self, *a, **k):          # Blender 5's shape keys (drawn in C): the same as a list
+        ob = bpy.context.object
+        key = getattr(getattr(ob, "data", None), "shape_keys", None)
+        if key is not None:
+            self.items.append(("list", key, "key_blocks", ob, "active_shape_key_index"))
 
     def __getattr__(self, name):           # templates drawn in C (lists, curves, node views): nothing to show
         def f(*a, **k):
@@ -1333,7 +1438,7 @@ def prop_item(data, attr, text=None, index=-1, expand=False, slider=False, icon_
         it["v"] = val.name if (val is not None and hasattr(val, "name")) else None
         ft = getattr(rna, "fixed_type", None)
         coll = None
-        if ft is not None and isinstance(ft, bpy.types.Struct):
+        if ft is not None and getattr(ft, "identifier", None):
             idt = {"Object": "objects", "Material": "materials", "World": "worlds", "Collection": "collections", "Camera": "cameras",
                    "Image": "images", "Texture": "textures", "NodeTree": "node_groups", "Mesh": "meshes", "Light": "lights"}.get(ft.identifier)
             coll = idt
@@ -1412,7 +1517,7 @@ def ser_layout(r, ops, budget):
             if _op_ok(it[1]):
                 ops.add(it[1])
                 pr = {kk: _jsonable(vv) for kk, vv in it[3]._p.items()}
-                out.append({"k": "op", "op": it[1], "n": it[2] if it[2] is not None else _op_name(it[1]), "pr": pr})
+                out.append({"k": "op", "op": it[1], "n": it[2] or _op_name(it[1]), "pr": pr})      # an icon-only button (text "") gets its name
         elif k == "opm":
             if _op_ok(it[1]):
                 try:
@@ -1423,12 +1528,45 @@ def ser_layout(r, ops, budget):
                     continue
                 ops.add(it[1])
                 out.append({"k": "opm", "op": it[1], "prop": it[2], "n": it[3] or _op_name(it[1]), "it": items, "pr": {kk: _jsonable(vv) for kk, vv in it[4]._p.items()}})
+        elif k == "list":         # a list (vertex groups, shape keys, UV maps…): its items, which one is active
+            x = list_item(it[1], it[2], it[3], it[4])
+            if x:
+                out.append(x)
         elif k == "sub":
             hd, body = ser_layout(it[3], ops, budget), ser_layout(it[4], ops, budget)
             title = next((x["n"] for x in hd if x.get("k") == "l"), it[1].replace("_", " ").title())
             if body:
                 out.append({"k": "sub", "id": it[1], "n": title, "closed": 1 if it[2] else 0, "hd": [x for x in hd if x.get("k") != "l"], "c": body})
     return out
+
+
+def list_item(data, prop, adata, aprop):
+    try:
+        coll = getattr(data, prop)
+        act = int(getattr(adata, aprop)) if adata is not None and aprop else -1
+    except Exception:
+        return None
+    rows = []
+    for i, x in enumerate(list(coll)[:200]):
+        nm = getattr(x, "name", None)
+        if nm is None and hasattr(x, "material"):
+            nm = x.material.name if x.material else "(empty)"
+        row = {"n": str(nm if nm is not None else i)}
+        if hasattr(x, "name") and isinstance(nm, str):
+            a = data_addr(x)
+            if not a:           # some items (vertex groups) can't say their own path: the list's path and the item's place
+                base = data_addr(data)
+                if base:
+                    a = [base[0], base[1], (base[2] + "." if base[2] else "") + "%s[%d]" % (prop, i)]
+            if a:
+                row["a"] = a + ["name", -1]
+        if hasattr(x, "value") and isinstance(getattr(x, "value"), float) and hasattr(x, "slider_min"):     # a shape key's value
+            v = prop_item(x, "value", text="")
+            if v:
+                row["v"] = v
+        rows.append(row)
+    aa = data_addr(adata) if adata is not None else None
+    return {"k": "list", "it": rows, "act": act, "aa": (aa + [aprop, -1]) if aa and aprop else None}
 
 
 MOD_SKIP = {"rna_type", "name", "type", "show_expanded", "is_override_data_local", "persistent_uid", "is_active", "use_pin_to_last",
@@ -1451,6 +1589,8 @@ def modifier_panels(ob, ops):
             x = prop_item(md, p.identifier, split=True)
             if x:
                 body.append(x)
+        if md.type == "NODES":
+            body.extend(gn_inputs(md))
         body.append({"k": "row", "c": [{"k": "op", "op": "object.modifier_move_up", "n": "Move up", "pr": {"modifier": md.name}},
                                          {"k": "op", "op": "object.modifier_move_down", "n": "Move down", "pr": {"modifier": md.name}},
                                          {"k": "op", "op": "object.modifier_apply", "n": "Apply", "pr": {"modifier": md.name}},
@@ -1458,6 +1598,190 @@ def modifier_panels(ob, ops):
         hd = [x for x in (prop_item(md, "name", text=""), prop_item(md, "show_viewport", text="", icon_only=True), prop_item(md, "show_render", text="", icon_only=True)) if x]
         out.append({"id": "cs_mod:" + md.name, "n": md.name, "hd": hd, "c": body})
     return out
+
+
+def gn_inputs(md):
+    """the inputs of a geometry-nodes modifier (its node group's inputs, kept as the modifier's own values)"""
+    ng = md.node_group
+    if ng is None:
+        return []
+    if hasattr(ng, "interface"):
+        socks = [it for it in ng.interface.items_tree if getattr(it, "item_type", "") == "SOCKET" and it.in_out == "INPUT"]
+    else:
+        socks = list(getattr(ng, "inputs", []))
+    a = data_addr(md)
+    rows = [{"k": "l", "n": "Inputs of “%s”" % ng.name}]
+    ins = getattr(getattr(md, "properties", None), "inputs", None)
+    if ins is not None and hasattr(ins, "bl_rna"):        # Blender 5: the inputs are the modifier's own settings
+        for it in socks:
+            if it.identifier not in ins.bl_rna.properties:
+                continue
+            sock = getattr(ins, it.identifier, None)       # each input has its own value (and whether it comes from an attribute)
+            if sock is None or not hasattr(sock, "bl_rna") or "value" not in sock.bl_rna.properties:
+                continue
+            x = prop_item(sock, "value", text=it.name, split=True)
+            if not x:
+                continue
+            if a:            # Blender can't name this path itself: the modifier's path, then properties.inputs.<input>
+                x["a"] = [a[0], a[1], (a[2] + "." if a[2] else "") + "properties.inputs." + it.identifier, "value", -1]
+                if not sock.is_property_readonly("value"):
+                    x.pop("ro", None)
+            rows.append(x)
+        return rows
+    for it in socks:
+        key = it.identifier
+        if key not in md.keys():
+            continue
+        v = md[key]
+        st = getattr(it, "socket_type", "") or getattr(it, "bl_socket_idname", "")
+        x = {"k": "p", "n": it.name, "d": (getattr(it, "description", "") or "")[:200], "sp": 1}
+        if a:
+            x["a"] = a + ['["%s"]' % key, -1]
+        else:
+            x["ro"] = 1
+        if isinstance(v, bool) or "Bool" in st:
+            x.update(t="b", v=bool(v))
+        elif isinstance(v, int) and "Menu" not in st:
+            x.update(t="i", v=int(v))
+        elif isinstance(v, float):
+            x.update(t="f", v=round(v, 6), pr=3)
+        elif isinstance(v, str):
+            x.update(t="s", v=v)
+        elif hasattr(v, "name") and isinstance(v, bpy.types.ID):
+            coll = id_coll(v)
+            x.update(t="ptr", v=v.name, opts=[o.name for o in getattr(bpy.data, coll)][:300] if coll else None)
+        elif v is None and ("Object" in st or "Material" in st or "Collection" in st):
+            coll = "objects" if "Object" in st else "materials" if "Material" in st else "collections"
+            x.update(t="ptr", v=None, opts=[o.name for o in getattr(bpy.data, coll)][:300])
+        else:
+            try:
+                arr = list(v)
+            except Exception:
+                continue
+            if "Color" in st and len(arr) in (3, 4):
+                x.update(t="c", v=_hexa(arr, True), al=round(float(arr[3]), 4) if len(arr) == 4 else None, lin=True)
+            else:
+                x.update(t="f", v=[round(float(y), 6) for y in arr], pr=3)
+        for k2, src in (("mn", "min_value"), ("mx", "max_value")):
+            y = getattr(it, src, None)
+            if isinstance(y, (int, float)) and abs(y) < 1e30 and x.get("t") in ("f", "i"):
+                x[k2] = y
+        rows.append(x)
+    return rows
+
+
+CON_SKIP = {"rna_type", "name", "type", "show_expanded", "is_override_data_local", "is_valid", "active", "error_location", "error_rotation", "enabled", "mute"}
+
+
+def constraint_panels(ob, ops):
+    try:
+        items = [[e.identifier, e.name] for e in bpy.types.Constraint.bl_rna.properties["type"].enum_items]
+    except Exception:
+        items = []
+    ops.update({"cs.con_add", "cs.con_remove", "cs.con_move"})
+    out = [{"id": "cs_con_add", "n": "", "hide": 1, "c": [{"k": "opm", "op": "cs.con_add", "prop": "type", "n": "Add Object Constraint", "it": items, "pr": {}}]}]
+    for c in ob.constraints:
+        body = [x for x in (prop_item(c, p.identifier, split=True) for p in c.bl_rna.properties if p.identifier not in CON_SKIP and p.type != "COLLECTION") if x]
+        body.append({"k": "row", "c": [{"k": "op", "op": "cs.con_move", "n": "Move up", "pr": {"name": c.name, "d": -1}},
+                                         {"k": "op", "op": "cs.con_move", "n": "Move down", "pr": {"name": c.name, "d": 1}},
+                                         {"k": "op", "op": "cs.con_remove", "n": "Delete", "pr": {"name": c.name}, "danger": 1}]})
+        on = "enabled" if "enabled" in c.bl_rna.properties else "mute"
+        hd = [x for x in (prop_item(c, "name", text=""), prop_item(c, on, text="", icon_only=True)) if x]
+        out.append({"id": "cs_con:" + c.name, "n": c.name, "hd": hd, "c": body})
+    return out
+
+
+def particle_head(ob, ops):
+    ops.update({"object.particle_system_add", "object.particle_system_remove"})
+    rows = []
+    x = list_item(ob, "particle_systems", ob.particle_systems, "active_index")
+    if x:
+        rows.append(x)
+    rows.append({"k": "row", "c": [{"k": "op", "op": "object.particle_system_add", "n": "Add", "pr": {}}, {"k": "op", "op": "object.particle_system_remove", "n": "Remove", "pr": {}}]})
+    ps = ob.particle_systems.active
+    if ps is not None:
+        y = prop_item(ps, "settings", text="Settings")
+        if y:
+            rows.append(y)
+    return {"id": "cs_part", "n": "Particle systems", "hide": 1, "c": rows}
+
+
+# ---- Blender's menus (the 3D View's Select, Add, Object / Mesh…): recorded from Blender's own menu code like the panels
+MENUS_OBJECT = [("VIEW3D_MT_view", "View"), ("VIEW3D_MT_select_object", "Select"), ("VIEW3D_MT_add", "Add"), ("VIEW3D_MT_object", "Object")]
+MENUS_EDIT = [("VIEW3D_MT_view", "View"), ("VIEW3D_MT_select_edit_mesh", "Select"), ("VIEW3D_MT_mesh_add", "Add"), ("VIEW3D_MT_edit_mesh", "Mesh"),
+              ("VIEW3D_MT_edit_mesh_vertices", "Vertex"), ("VIEW3D_MT_edit_mesh_edges", "Edge"), ("VIEW3D_MT_edit_mesh_faces", "Face"), ("VIEW3D_MT_uv_map", "UV")]
+MENU_BLOCK = OP_BLOCK + ("transform.", "view3d.", "object.mode_set", "anim.", "paint.", "sculpt.", "gpencil.", "marker.", "pose.")
+
+
+def menu_items(name, ctx, ops, depth, budget):
+    cls = getattr(bpy.types, name, None)
+    if cls is None or depth > 3 or budget[0] <= 0:
+        return []
+    try:
+        if hasattr(cls, "poll") and not cls.poll(ctx):
+            return []
+    except Exception:
+        return []
+    r = _Rec("col")
+    try:
+        cls.draw(_Fake(cls, r), ctx)
+    except Exception:
+        pass
+    out = []
+
+    def walk(rec):
+        for it in rec.items:
+            if budget[0] <= 0:
+                return
+            budget[0] -= 1
+            if isinstance(it, _Rec):
+                walk(it)
+                continue
+            k = it[0]
+            if k == "op" and isinstance(it[1], str) and not it[1].startswith(MENU_BLOCK) and _op_ok(it[1]):
+                ops.add(it[1])
+                out.append({"k": "op", "op": it[1], "n": it[2] if it[2] else _op_name(it[1]), "pr": {kk: _jsonable(vv) for kk, vv in it[3]._p.items()}})
+            elif k == "opm" and isinstance(it[1], str) and not it[1].startswith(MENU_BLOCK) and _op_ok(it[1]):
+                try:
+                    mod, nm = it[1].split(".", 1)
+                    rna = getattr(getattr(bpy.ops, mod), nm).get_rna_type().properties[it[2]]
+                    its = [[e.identifier, e.name] for e in rna.enum_items][:100]
+                except Exception:
+                    continue
+                ops.add(it[1])
+                out.append({"k": "opm", "op": it[1], "prop": it[2], "n": it[3] or _op_name(it[1]), "it": its, "pr": {kk: _jsonable(vv) for kk, vv in it[4]._p.items()}})
+            elif k == "menu":
+                sub = menu_items(it[1], ctx, ops, depth + 1, budget)
+                if sub:
+                    sc = getattr(bpy.types, it[1], None)
+                    out.append({"k": "sub", "n": it[2] or (getattr(sc, "bl_label", "") if sc else it[1]), "c": sub})
+            elif k == "menuc":
+                out.extend(menu_items(it[1], ctx, ops, depth + 1, budget))
+            elif k == "prop":
+                x = prop_item(it[1], it[2], it[3])
+                if x and x.get("t") == "b" and not isinstance(x.get("v"), list):
+                    out.append(x)
+            elif k == "label" and it[1]:
+                out.append({"k": "l", "n": it[1]})
+            elif k == "sep" and out and out[-1].get("k") != "sep":
+                out.append({"k": "sep"})
+    walk(r)
+    while out and out[-1].get("k") == "sep":
+        out.pop()
+    return out
+
+
+def blender_menus(ops):
+    edit = bpy.context.mode == "EDIT_MESH"
+    budget = [2500]
+    menus = []
+    with bpy.context.temp_override(**v3d_override()):
+        ctx = bpy.context
+        for name, label in (MENUS_EDIT if edit else MENUS_OBJECT):
+            items = menu_items(name, ctx, ops, 0, budget)
+            if items:
+                menus.append({"n": label, "c": items})
+    return menus
 
 
 def node_inputs(tree, out_type, socket="Surface"):
@@ -1504,6 +1828,8 @@ def build_tab(tab, ob, opened, shut, ops):
     """the panels of one tab for the active object: [{ id, n, closed, hide, hd, c, sub }]"""
     if tab == "modifier":
         return modifier_panels(ob, ops) if ob is not None and hasattr(ob, "modifiers") else []
+    if tab == "constraint":
+        return constraint_panels(ob, ops) if ob is not None else []
     members = panel_members(ob)
     found = view3d()
     extra = {}
@@ -1561,13 +1887,17 @@ def build_tab(tab, ob, opened, shut, ops):
                 panels.append(p)
     if tab == "material" and ob is not None:
         panels.insert(0, {"id": "cs_mat_slots", "n": "Material", "hide": 1, "c": material_slots(ob, ops)})
+    if tab == "particle" and ob is not None:
+        panels.insert(0, particle_head(ob, ops))
     return panels
 
 
 def panel_tabs(ob):
     tabs = []
     for tab, label in PANEL_TABS:
-        if tab in ("object", "modifier", "physics", "material") and ob is None:
+        if tab in ("object", "modifier", "constraint", "physics", "material", "particle") and ob is None:
+            continue
+        if tab == "particle" and ob.type != "MESH":
             continue
         if tab == "modifier" and not hasattr(ob, "modifiers"):
             continue
@@ -1600,8 +1930,55 @@ def resolve_addr(a):
 
 
 def pset(a, v):
+    if isinstance(a, list) and len(a) == 5 and isinstance(a[3], str) and a[3].startswith('["'):      # a geometry-nodes input (an ID property)
+        coll, name, path, attr, index = a
+        if coll not in COLLS:
+            raise RuntimeError("Can't change that from here")
+        idd = getattr(bpy.data, coll).get(str(name))
+        data = idd.path_resolve(str(path)) if (idd is not None and path) else idd
+        key = attr[2:-2]
+        if data is None or key not in data.keys():
+            raise RuntimeError("That input isn't there any more")
+        cur = data[key]
+        if isinstance(v, dict) and "c" in v:
+            hx = str(v.get("c", "#000000"))
+            rgb = [lin(int(hx[i:i + 2], 16) / 255) for i in (1, 3, 5)]
+            arr = list(cur)
+            arr[:3] = rgb
+            if len(arr) == 4 and v.get("al") is not None:
+                arr[3] = float(v["al"])
+            data[key] = arr
+        elif isinstance(cur, bool):
+            data[key] = bool(v)
+        elif isinstance(cur, int):
+            data[key] = int(round(float(v)))
+        elif isinstance(cur, float):
+            data[key] = float(v)
+        elif isinstance(cur, str):
+            data[key] = str(v)
+        elif cur is None or isinstance(cur, bpy.types.ID):
+            coll2 = id_coll(cur) if cur is not None else None
+            found = None
+            if v:
+                for c2 in ([coll2] if coll2 else ["objects", "materials", "collections"]):
+                    found = getattr(bpy.data, c2).get(str(v))
+                    if found:
+                        break
+            data[key] = found
+        else:
+            arr = list(cur)
+            if int(index) >= 0:
+                arr[int(index)] = float(v)
+            else:
+                arr = [float(x) for x in list(v)[:len(arr)]]
+            data[key] = arr
+        ob = idd if isinstance(idd, bpy.types.Object) else None
+        if ob is not None:
+            ob.update_tag()
+        return key
     data, attr, index, rna = resolve_addr(a)
-    if data.is_property_readonly(attr):
+    ro = data.is_property_readonly(attr) if hasattr(data, "is_property_readonly") else rna.is_readonly      # lists (vertex groups…) have only their RNA
+    if ro:
         raise RuntimeError("Blender doesn't let that be changed")
     t = rna.type
     def conv(x):
@@ -1647,6 +2024,22 @@ def pset(a, v):
 
 
 def panel_op(idname, props, ob):
+    if idname.startswith("cs.con_"):
+        if ob is None:
+            raise RuntimeError("Choose an object first")
+        if idname == "cs.con_add":
+            c = ob.constraints.new(str(props.get("type") or "COPY_LOCATION"))
+            return c.name
+        c = ob.constraints.get(str(props.get("name") or ""))
+        if c is None:
+            raise RuntimeError("That constraint isn't there any more")
+        if idname == "cs.con_remove":
+            ob.constraints.remove(c)
+            return "Deleted"
+        i = list(ob.constraints).index(c)
+        j = max(0, min(len(ob.constraints) - 1, i + (1 if int(props.get("d") or 0) > 0 else -1)))
+        ob.constraints.move(i, j)
+        return "Moved"
     if idname == "cs.material_new":
         if ob is None or not hasattr(ob, "material_slots"):
             raise RuntimeError("Choose an object first")
@@ -1668,6 +2061,359 @@ def panel_op(idname, props, ob):
     if "FINISHED" not in r:
         raise RuntimeError("Blender couldn't do that here (%s)" % _op_name(idname))
     return _op_name(idname)
+
+
+# ---------------------------------------------------------------- Edit Mode from Cortex Scribe
+# A Blender window can switch Blender into Edit Mode and edit the mesh: Blender's own picture shows the points,
+# edges and faces; a click in the window is turned into a ray with the window's own camera and Blender finds the
+# point, edge or face under it (hidden ones only with X-ray), a dragged box chooses all visible ones in it, and
+# Move / Turn / Size / pull along the normal move the chosen points from the window's drag. The mesh tools are
+# Blender's own operators (extrude, inset, bevel, loop cut, subdivide, merge, fill, delete…), run with Blender's 3D
+# View as their place; an amount set by dragging (or typed afterwards) is applied again on Blender's undo, like
+# Blender's “Adjust last operation”.
+import bmesh  # noqa: E402
+from mathutils.bvhtree import BVHTree  # noqa: E402
+
+EDIT_OPS = {     # what the app may ask for → Blender's operator and the values it may set
+    "extrude": ("mesh.extrude_region_move", {}), "inset": ("mesh.inset", {"thickness", "depth", "use_individual"}),
+    "bevel": ("mesh.bevel", {"offset", "segments", "affect"}), "subdivide": ("mesh.subdivide", {"number_cuts", "smoothness"}),
+    "loopcut": ("mesh.loopcut_slide", {"number_cuts", "edge_index", "object_index"}), "delete": ("mesh.delete", {"type"}),
+    "dissolve_verts": ("mesh.dissolve_verts", set()), "dissolve_edges": ("mesh.dissolve_edges", set()), "dissolve_faces": ("mesh.dissolve_faces", set()),
+    "merge": ("mesh.merge", {"type"}), "remove_doubles": ("mesh.remove_doubles", {"threshold"}), "fill": ("mesh.edge_face_add", set()),
+    "select_all": ("mesh.select_all", {"action"}), "select_linked": ("mesh.select_linked", set()), "select_more": ("mesh.select_more", set()),
+    "select_less": ("mesh.select_less", set()), "hide": ("mesh.hide", {"unselected"}), "reveal": ("mesh.reveal", set()),
+    "smooth": ("mesh.faces_shade_smooth", set()), "flat": ("mesh.faces_shade_flat", set()), "normals": ("mesh.normals_make_consistent", {"inside"}),
+    "flip": ("mesh.flip_normals", set()), "split": ("mesh.split", set()), "separate": ("mesh.separate", {"type"}),
+    "triangulate": ("mesh.quads_convert_to_tris", set()), "tris_to_quads": ("mesh.tris_convert_to_quads", set()),
+    "knife_project": None, "bridge": ("mesh.bridge_edge_loops", set()), "solidify": ("mesh.solidify", {"thickness"}),
+    "spin": None, "poke": ("mesh.poke", set()), "wireframe": ("mesh.wireframe", {"thickness"}),
+}
+
+
+def v3d_override():
+    """Blender's 3D View (window, area, region) as the place for operators that need one"""
+    found = view3d()
+    if not found:
+        return {}
+    win, area = found[0], found[1]
+    reg = max((r for r in area.regions if r.type == "WINDOW"), key=lambda r: r.width * r.height, default=None)
+    d = {"window": win, "area": area, "screen": win.screen}
+    if reg is not None:
+        d["region"] = reg
+    return d
+
+
+def edit_objects():
+    if bpy.context.mode != "EDIT_MESH":
+        return []
+    obs = [o for o in (getattr(bpy.context, "objects_in_mode", None) or []) if o.type == "MESH"]
+    act = bpy.context.view_layer.objects.active
+    if not obs and act is not None and act.type == "MESH" and act.mode == "EDIT":
+        obs = [act]
+    return obs
+
+
+def run_bl_op(idname, kw=None):
+    mod, name = idname.split(".", 1)
+    op = getattr(getattr(bpy.ops, mod), name)
+    with bpy.context.temp_override(**v3d_override()):
+        r = op("EXEC_DEFAULT", **(kw or {}))
+    if "FINISHED" not in r:
+        raise RuntimeError("Blender couldn't do that here")
+    return r
+
+
+def set_mode(to):
+    ob = bpy.context.view_layer.objects.active
+    if ob is None:
+        raise RuntimeError("Click an object first")
+    if to == "EDIT" and ob.type != "MESH":
+        raise RuntimeError("Edit Mode from Cortex Scribe works for meshes")
+    with bpy.context.temp_override(**v3d_override()):
+        bpy.ops.object.mode_set(mode=to)
+    return bpy.context.mode
+
+
+class _Pix:
+    """the window's camera: world points → pixels in the window, and a pixel → a ray"""
+    def __init__(self, m):
+        self.w, self.h = max(16, int(m.get("w") or 0)), max(16, int(m.get("h") or 0))
+        found = view3d()
+        sp = found[2] if found else None
+        cam = m.get("cam") if isinstance(m.get("cam"), dict) else None
+        self.view, self.proj = win_matrices(cam, m.get("blcam"), self.w, self.h, sp)
+        self.pv = self.proj @ self.view
+        self.inv = self.pv.inverted()
+        self.ortho = abs(self.proj[3][3] - 1) < 1e-6
+        self.eye = self.view.inverted().translation
+
+    def px(self, co):
+        p = self.pv @ Vector((co[0], co[1], co[2], 1.0))
+        if p.w <= 1e-9:
+            return None
+        return ((p.x / p.w + 1) / 2 * self.w, (1 - p.y / p.w) / 2 * self.h, p.z / p.w)
+
+    def pxs(self, cos):          # many points at once (numpy): x, y, depth, in front
+        a = np.c_[cos, np.ones(len(cos))] @ np.array(self.pv).T
+        wv = a[:, 3].copy()
+        ok = wv > 1e-9
+        wv[~ok] = 1
+        return (a[:, 0] / wv + 1) / 2 * self.w, (1 - a[:, 1] / wv) / 2 * self.h, a[:, 2] / wv, ok
+
+    def ray(self, x, y):
+        nx, ny = x / self.w * 2 - 1, 1 - y / self.h * 2
+        a = self.inv @ Vector((nx, ny, -1, 1))
+        b = self.inv @ Vector((nx, ny, 1, 1))
+        a, b = a.xyz / a.w, b.xyz / b.w
+        return a, (b - a).normalized()
+
+    def visible(self, bvh, mw_inv, co_world):
+        """nothing of the mesh in front of this point (seen from the window's camera)"""
+        o = (co_world - (self.view.inverted().to_3x3() @ Vector((0, 0, -1))) * 1e4) if self.ortho else self.eye
+        d = co_world - o
+        dist = d.length
+        if dist < 1e-9:
+            return True
+        oo, dd = mw_inv @ o, (mw_inv.to_3x3() @ d).normalized()
+        far = (mw_inv @ co_world - oo).length
+        hit = bvh.ray_cast(oo, dd, far)
+        return hit[0] is None or hit[3] >= far - max(1e-4, far * 1e-4)
+
+
+def edit_pick(m):
+    """a click in the window: the point / edge / face under it (Blender's select mode), chosen like a click in Blender"""
+    obs = edit_objects()
+    if not obs:
+        raise RuntimeError("Blender isn't in Edit Mode")
+    P = _Pix(m)
+    x, y = float(m.get("x", 0)), float(m.get("y", 0))
+    xray = bool(m.get("xray"))
+    want = m.get("what") or {0: "vert", 1: "edge", 2: "face"}[[i for i, on in enumerate(bpy.context.tool_settings.mesh_select_mode) if on][0]]
+    best = None          # (score, object, element)
+    for ob in obs:
+        me, mw = ob.data, ob.matrix_world
+        mi = mw.inverted()
+        bm = bmesh.from_edit_mesh(me)
+        for seq in (bm.verts, bm.edges, bm.faces):
+            seq.index_update()
+            seq.ensure_lookup_table()
+        bvh = BVHTree.FromBMesh(bm)
+        o, d = P.ray(x, y)
+        hit = bvh.ray_cast(mi @ o, (mi.to_3x3() @ d).normalized())
+        if want == "face":
+            if hit[0] is not None:
+                f = bm.faces[hit[2]]
+                if not f.hide:
+                    dist = (mw @ hit[0] - o).length
+                    if best is None or dist < best[0]:
+                        best = (dist, ob, f)
+            continue
+        world = [mw @ v.co for v in bm.verts]
+        cand = []
+        if want == "vert":
+            for v, cw in zip(bm.verts, world):
+                if v.hide:
+                    continue
+                p = P.px(cw)
+                if p is None:
+                    continue
+                dd = math.hypot(p[0] - x, p[1] - y)
+                if dd <= 14:
+                    cand.append((dd, v, cw))
+        else:
+            for e in bm.edges:
+                if e.hide:
+                    continue
+                a, b = P.px(world[e.verts[0].index]), P.px(world[e.verts[1].index])
+                if a is None or b is None:
+                    continue
+                vx, vy = b[0] - a[0], b[1] - a[1]
+                L2 = vx * vx + vy * vy
+                t = 0 if L2 < 1e-9 else max(0.0, min(1.0, ((x - a[0]) * vx + (y - a[1]) * vy) / L2))
+                dd = math.hypot(a[0] + t * vx - x, a[1] + t * vy - y)
+                if dd <= 10:
+                    cand.append((dd, e, world[e.verts[0].index].lerp(world[e.verts[1].index], t)))
+        cand.sort(key=lambda c: c[0])
+        for dd, el, cw in cand[:40]:
+            if xray or P.visible(bvh, mi, cw):
+                if best is None or dd < best[0]:
+                    best = (dd, ob, el)
+                break
+    mode = m.get("mode", "set")
+    if m.get("loopcut"):          # the loop cut tool: the edge under the pointer (whatever the select mode)
+        if best is None or not isinstance(best[2], bmesh.types.BMEdge):
+            raise RuntimeError("Point at an edge of the mesh")
+        idx = obs.index(best[1])
+        edit_op("loopcut", {"number_cuts": int(m.get("cuts") or 1), "object_index": idx, "edge_index": best[2].index})
+        return {"hit": True, "loopcut": True, "edge": best[2].index, "oi": idx}
+    if mode == "set":
+        run_bl_op("mesh.select_all", {"action": "DESELECT"})
+    if best is not None:
+        ob, el = best[1], best[2]
+        bm = bmesh.from_edit_mesh(ob.data)
+        on = not el.select if mode == "toggle" else True
+        el.select_set(on)
+        if on:
+            bm.select_history.add(el)
+        bm.select_flush_mode()
+        bmesh.update_edit_mesh(ob.data, loop_triangles=False, destructive=False)
+        if bpy.context.view_layer.objects.active != ob:
+            bpy.context.view_layer.objects.active = ob
+    return {"hit": best is not None, "what": want, "n": edit_count()}
+
+
+def edit_box(m):
+    """a box dragged in the window: the points / edges / faces in it (only visible ones, unless X-ray)"""
+    obs = edit_objects()
+    if not obs:
+        raise RuntimeError("Blender isn't in Edit Mode")
+    P = _Pix(m)
+    x0, x1 = sorted((float(m.get("x0", 0)), float(m.get("x1", 0))))
+    y0, y1 = sorted((float(m.get("y0", 0)), float(m.get("y1", 0))))
+    xray, mode = bool(m.get("xray")), m.get("mode", "set")
+    if mode == "set":
+        run_bl_op("mesh.select_all", {"action": "DESELECT"})
+    sm = bpy.context.tool_settings.mesh_select_mode
+    checks = 0
+    for ob in obs:
+        me, mw = ob.data, ob.matrix_world
+        mi = mw.inverted()
+        bm = bmesh.from_edit_mesh(me)
+        bm.verts.index_update()
+        bvh = BVHTree.FromBMesh(bm) if not xray else None
+        world = [mw @ v.co for v in bm.verts]
+        pix = [P.px(c) for c in world]
+        inside = [p is not None and x0 <= p[0] <= x1 and y0 <= p[1] <= y1 for p in pix]
+        seen = {}
+
+        def vis(i):
+            nonlocal checks
+            if xray:
+                return True
+            if i not in seen:
+                checks += 1
+                seen[i] = checks > 20000 or P.visible(bvh, mi, world[i])
+            return seen[i]
+        on = mode != "sub"
+        if sm[0]:
+            for v in bm.verts:
+                if not v.hide and inside[v.index] and vis(v.index):
+                    v.select_set(on)
+        elif sm[1]:
+            for e in bm.edges:
+                a, b = e.verts[0].index, e.verts[1].index
+                if not e.hide and inside[a] and inside[b] and vis(a) and vis(b):
+                    e.select_set(on)
+        else:
+            for f in bm.faces:
+                if f.hide:
+                    continue
+                c = mw @ f.calc_center_median()
+                p = P.px(c)
+                if p is not None and x0 <= p[0] <= x1 and y0 <= p[1] <= y1 and (xray or P.visible(bvh, mi, c)):
+                    f.select_set(on)
+        bm.select_flush_mode()
+        bmesh.update_edit_mesh(me, loop_triangles=False, destructive=False)
+    return {"n": edit_count()}
+
+
+def edit_count():
+    n = 0
+    for ob in edit_objects():
+        bm = bmesh.from_edit_mesh(ob.data)
+        sm = bpy.context.tool_settings.mesh_select_mode
+        seq = bm.verts if sm[0] else bm.edges if sm[1] else bm.faces
+        n += sum(1 for x in seq if x.select)
+    return n
+
+
+class EditDrag:
+    """Move / Turn / Size (and pull along the normal) of the chosen points, from a drag in the window"""
+    def __init__(self, m):
+        self.P = _Pix(m)
+        self.tool = m.get("tool", "move")
+        self.items = []
+        tot, n, nor = Vector(), 0, Vector()
+        for ob in edit_objects():
+            bm = bmesh.from_edit_mesh(ob.data)
+            bm.verts.index_update()
+            sel = [v for v in bm.verts if v.select and not v.hide]
+            mw = ob.matrix_world
+            self.items.append((ob, [(v.index, v.co.copy()) for v in sel]))
+            for v in sel:
+                tot += mw @ v.co
+                n += 1
+            for f in bm.faces:
+                if f.select:
+                    nor += mw.to_3x3() @ f.normal
+            if not any(f.select for f in bm.faces):
+                for v in sel:
+                    nor += mw.to_3x3() @ v.normal
+        if not n:
+            raise RuntimeError("Choose some points first (click them)")
+        self.pivot = tot / n
+        self.normal = nor.normalized() if nor.length > 1e-9 else Vector((0, 0, 1))
+        p0 = self.P.px(self.pivot)
+        self.p0 = p0
+        # how many Blender units one pixel is at the chosen points (for Move)
+        a, b = self.P.ray(p0[0], p0[1]), self.P.ray(p0[0] + 1, p0[1])
+        depth = (self.pivot - a[0]).dot(a[1])
+        self.upp = ((a[0] + a[1] * depth) - (b[0] + b[1] * depth)).length or 0.01
+        vi = self.view_inv = self.P.view.inverted().to_3x3()
+        self.eye_dir = (vi @ Vector((0, 0, -1))).normalized()
+        self.right, self.up, self.fwd = (vi @ Vector((1, 0, 0))).normalized(), (vi @ Vector((0, 1, 0))).normalized(), (vi @ Vector((0, 0, -1))).normalized()
+
+    def apply(self, dx, dy):
+        if self.tool == "move":
+            T = Matrix.Translation(self.right * (dx * self.upp) - self.up * (dy * self.upp))
+        elif self.tool == "normal":       # along the normal: the drag measured along where the normal points on screen
+            s = self.P.px(self.pivot + self.normal * self.upp * 100)
+            sv = (s[0] - self.p0[0], s[1] - self.p0[1]) if s else (0, 0)
+            L = math.hypot(sv[0], sv[1])
+            if L > 35:            # 100 pixels' worth of the normal shows as at least 35 pixels: follow it on screen
+                amt = (dx * sv[0] + dy * sv[1]) / L * self.upp * 100 / L
+            else:                 # the normal points (almost) at you: dragging up pulls it out, like towards you
+                amt = -dy * self.upp * (1 if self.normal.dot(self.eye_dir) < 0 else -1)
+            T = Matrix.Translation(self.normal * amt)
+        elif self.tool == "turn":
+            T = Matrix.Translation(self.pivot) @ Matrix.Rotation(-dx * 0.012, 4, self.fwd) @ Matrix.Translation(-self.pivot)
+        else:
+            f = max(0.0, min(50.0, math.exp(-dy * 0.006 + dx * 0.004)))
+            T = Matrix.Translation(self.pivot) @ Matrix.Scale(f, 4) @ Matrix.Translation(-self.pivot)
+        for ob, vs in self.items:
+            bm = bmesh.from_edit_mesh(ob.data)
+            bm.verts.ensure_lookup_table()
+            mw = ob.matrix_world
+            mi = mw.inverted()
+            for i, co in vs:
+                if i < len(bm.verts):
+                    bm.verts[i].co = mi @ (T @ (mw @ co))
+            bmesh.update_edit_mesh(ob.data, loop_triangles=True, destructive=False)
+
+    def cancel(self):
+        for ob, vs in self.items:
+            bm = bmesh.from_edit_mesh(ob.data)
+            bm.verts.ensure_lookup_table()
+            for i, co in vs:
+                if i < len(bm.verts):
+                    bm.verts[i].co = co
+            bmesh.update_edit_mesh(ob.data, loop_triangles=True, destructive=False)
+
+
+def edit_op(name, args):
+    spec = EDIT_OPS.get(name)
+    if not spec:
+        raise RuntimeError("Blender doesn't know “%s”" % name)
+    idname, allowed = spec
+    kw = {k: v for k, v in (args or {}).items() if k in allowed and isinstance(v, (int, float, str, bool))}
+    if name == "extrude":
+        kw = {"TRANSFORM_OT_translate": {"value": (0, 0, 0)}}
+    elif name == "loopcut":
+        kw = {"MESH_OT_loopcut": {"number_cuts": max(1, min(100, int(kw.get("number_cuts") or 1))), "smoothness": 0, "falloff": "INVERSE_SQUARE",
+                                  "object_index": int(kw.get("object_index") or 0), "edge_index": int(kw.get("edge_index") or 0)},
+              "TRANSFORM_OT_edge_slide": {"value": 0}}
+    run_bl_op(idname, kw)
+    return {"n": edit_count()}
 
 
 class View:
@@ -1713,6 +2459,22 @@ def has_anim(sc):
     except Exception:
         return True
     return False
+
+
+def win_matrices(cam, blcam, w, h, sp, dg=None):
+    """a window's view and projection (Blender's matrices): its own orbit camera, or the Blender camera it looks through"""
+    ob = bpy.data.objects.get(blcam) if blcam else None
+    clip0 = max(1e-3, sp.clip_start) if sp else 0.01
+    clip1 = max(sp.clip_end, clip0 + 1) if sp else 1000.0
+    if ob is not None and ob.type == "CAMERA":
+        return ob.matrix_world.inverted(), ob.calc_matrix_camera(dg or bpy.context.evaluated_depsgraph_get(), x=w, y=h)
+    cam = cam or {"th": 0.8, "ph": 1.15, "dist": 6, "tgt": [0, 0, 0], "fov": 40}
+    loc, rot, dist = view_from_orbit(cam)
+    eye = loc + rot @ Vector((0, 0, dist))
+    view = (Matrix.Translation(eye) @ rot.to_matrix().to_4x4()).inverted()
+    if float(cam.get("ortho") or 0) > 0:      # a flat view: ortho = the width of the longer side
+        return view, orthographic(float(cam["ortho"]), w / h, clip1)
+    return view, perspective(float(cam.get("fov") or 40), w / h, clip0, clip1)
 
 
 def orthographic(width, aspect, far):
@@ -1921,6 +2683,18 @@ def _timer():
     except Exception:
         traceback.print_exc()
     return 0.05
+
+
+def _reload_self():
+    """the add-on's files were just updated: switch it off and on again, so Blender loads the new one"""
+    import addon_utils
+    name = __name__
+    try:
+        addon_utils.disable(name, default_set=False)
+        addon_utils.enable(name, default_set=True)
+    except Exception:
+        traceback.print_exc()
+    return None
 
 
 def _autostart():

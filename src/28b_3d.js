@@ -685,7 +685,11 @@ async function expandWin(id) {
   if (blRoot(o0)) extra.push(h('button', { class: 'tb', title: 'Blender’s panels (N)', onclick: () => blPanExpandToggle() }, svg('sliders'), h('span', null, 'Panels')));
   const x = openExpanded(o0.name || '3D model', get, extra, blRoot(o0) ? blViewOpts(() => id, 'x') : null);     // a Blender window: Blender's picture here too
   expandedWin = { id, view: x.view, close: x.close };
-  if (blRoot(o0)) { blCamsFollow(); if (blPanOn(o0)) blPanExpandToggle(true); }
+  if (blRoot(o0)) {
+    blCamsFollow(); if (blPanOn(o0)) blPanExpandToggle(true);
+    x.view.cv.addEventListener('pointerenter', () => { BL.hover = id; });      // Blender's keys (G, Tab, E…) work in the expanded view too
+    x.view.cv.addEventListener('pointerleave', () => { if (BL.hover === id) BL.hover = null; });
+  }
 }
 function linkRowWin(o, i) {
   const l = o.links[i];
