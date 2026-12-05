@@ -6,11 +6,15 @@
 import json, os, queue, sys, threading, traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "blender-addon"))
 import bpy  # noqa: E402
-import cortex_scribe_link as A  # noqa: E402
-
-A.register()
+if os.environ.get("CS_ADDON_ZIP"):         # the add-on installed like a user does (Install from Disk), e.g. an older one to update
+    bpy.ops.preferences.addon_install(filepath=os.environ["CS_ADDON_ZIP"], overwrite=True)
+    bpy.ops.preferences.addon_enable(module="cortex_scribe_link")
+    A = sys.modules["cortex_scribe_link"]
+else:
+    sys.path.insert(0, os.path.join(HERE, "..", "blender-addon"))
+    import cortex_scribe_link as A  # noqa: E402
+    A.register()
 kind = os.environ.get("CS_SCENE", "werkstatt")
 if kind == "motor":
     bpy.data.objects.remove(bpy.data.objects["Cube"])

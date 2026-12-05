@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "cortex_scribe_link"
-version = "1.2.0"
+version = "1.3.0"
 name = "Cortex Scribe link"
 tagline = "Show this scene live in Cortex Scribe and change it from there"
 maintainer = "Kawi (STORM8957)"

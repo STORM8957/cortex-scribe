@@ -60,10 +60,11 @@ async def main():
         await panel(pg, 7, 'open')
         await panel(pg, 7, 'msg', {'type': 'hello', 'role': 'word', 'name': 'Aufsatz.docx', 'url': KEY, 'doc': [{'k': 'h1', 't': 'Aufsatz'}, {'k': 'p', 't': 'Hallo aus Word.'}], 'font': {'name': 'Aptos', 'size': 11, 'color': '#000000'}})
         listed = await until(pg, "!!document.querySelector('#sxWord [data-act=\"wlopen\"]') && document.querySelector('#sxWord').innerText.includes('Aufsatz.docx')")
-        to7 = await pg.evaluate(SENT, 7)
         await pg.click('#sxWord [data-act="wlopen"]')
-        page = await until(pg, "[...document.querySelectorAll('.flow p')].some(p => p.textContent === 'Hallo aus Word.') && [...document.querySelectorAll('.flow h1')].some(x => x.textContent === 'Aufsatz')")
-        chip = await until(pg, "document.querySelector('#wordChip') && document.querySelector('#wordChip').textContent.includes('linked')")
+        page = await until(pg, "[...document.querySelectorAll('.flow p')].some(p => p.textContent === 'Hallo aus Word.') && [...document.querySelectorAll('.flow h1')].some(x => x.textContent === 'Aufsatz')", 15)
+        chip = await until(pg, "document.querySelector('#wordChip') && document.querySelector('#wordChip').textContent.includes('linked')", 15)
+        await until(pg, "(__desk.relaySent || []).some(x => x.id === 7 && x.msg.type === 'doc') && (__desk.relaySent || []).some(x => x.id === 7 && x.msg.type === 'status')")
+        to7 = await pg.evaluate(SENT, 7)      # read after the page shows it (under load the messages can come a moment later)
         print('panel listed:', listed, '| the panel got:', [m['type'] for m in to7], '| page shows Word’s text:', page, '| chip:', chip)
         must['panel to page'] = listed and 'doc' in [m['type'] for m in to7] and 'status' in [m['type'] for m in to7] and page and chip
 
