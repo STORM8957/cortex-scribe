@@ -109,7 +109,7 @@ Both hosts use the same objects. `11_store.js` sets `Desk` (`window.__TAURI__`, 
 | File | What it does |
 |---|---|
 | `package.json` | `npm run app` (start in development), `npm run app:build` (make the installer), `npm run web` (build `dist/`); pins the add-on library versions |
-| `scripts/build.mjs` | Joins `src/` into `inkling.html` (like `build.sh`); with `--desktop` also writes `dist/index.html` and `dist/lib/*` |
+| `scripts/build.mjs` | Joins `src/` into `inkling.html` and puts the Blender add-on inside (`build.sh` runs it; without Node, `build.sh` only joins the modules and the add-on download stays empty); with `--desktop` also writes `dist/index.html` and `dist/lib/*` |
 | `src-tauri/tauri.conf.json` | Window, `withGlobalTauri` (the page gets `window.__TAURI__`), `dragDropEnabled: false` (so dropping files onto pages works as in a browser), no CSP yet |
 | `src-tauri/capabilities/default.json` | The page may use events, open web links (`core:default`, `opener:default`) and send requests to the chosen AI server (`http:default`, any address, because the student picks it) |
 | `src-tauri/src/lib.rs` | The native commands below, plus “save before closing” |

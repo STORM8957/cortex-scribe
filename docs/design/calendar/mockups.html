@@ -1,0 +1,453 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap">
+<style>
+:root{--paper:#0B0B0D;--sheet:#161618;--ink:#EDEDF0;--muted:#9B9BA5;--line:#2B2B30;--line-soft:#1F1F23;--accent:#E5383B;--accent-soft:#3B1517;
+--red:#FF6B6E;--red-s:#3B1517;--blue:#6EA8FF;--blue-s:#162540;--violet:#A996FF;--violet-s:#2A2345;--teal:#4CBDB4;--teal-s:#173230;--amber:#F2B860;--amber-s:#3A2C14;--grey:#B9B9C2;--grey-s:#232327;
+--ff:"Atkinson Hyperlegible Next",system-ui,sans-serif;--ff-d:"Bricolage Grotesque","Atkinson Hyperlegible Next",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:var(--ink);font:14px/1.35 var(--ff);padding:20px;display:flex;flex-direction:column;gap:20px;align-items:flex-start}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.frame{background:var(--paper);border-radius:14px;overflow:hidden;display:flex;position:relative}
+.side{width:212px;border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:2px;flex:none}
+.logo{display:flex;align-items:center;gap:8px;font:700 19px var(--ff-d);padding:2px 8px 14px}.logo svg{color:var(--accent);width:20px;height:20px}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;color:var(--ink);font-weight:600}
+.nav.on{background:var(--accent-soft)}.nav.on svg{color:var(--accent)}
+.nb{font-size:11px;letter-spacing:.08em;color:var(--muted);font-weight:700;padding:14px 10px 6px}
+.nbi{display:flex;align-items:center;gap:9px;padding:6px 10px;font-size:13.5px}.nbi i{width:8px;height:8px;border-radius:3px}
+.main{flex:1;padding:20px 22px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.top{display:flex;align-items:flex-end;gap:12px}
+h1{font:700 28px var(--ff-d);margin:0}.sub{color:var(--muted);margin-top:3px}
+.grow{flex:1}
+.tabs{display:flex;gap:2px;background:var(--line-soft);border-radius:11px;padding:3px}
+.tabs b{font:600 13px var(--ff);color:var(--muted);padding:7px 12px;border-radius:8px}.tabs b.on{background:var(--sheet);color:var(--ink)}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--sheet);border-radius:9px;padding:7px 11px;font-weight:600;font-size:13px;color:var(--ink);white-space:nowrap}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ghost{background:none}
+.quick{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--sheet);border-radius:11px;padding:8px 12px;color:var(--muted);width:360px}
+.quick kbd{margin-left:auto;font:600 11px var(--ff);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
+.card{background:var(--sheet);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.card h3{margin:0 0 10px;font:700 15px var(--ff-d);display:flex;align-items:center;gap:8px}
+.muted{color:var(--muted)}.sm{font-size:12px}
+/* week grid */
+.wk{display:grid;grid-template-columns:44px repeat(7,1fr);column-gap:6px}
+.wk .dh{text-align:center;color:var(--muted);font-size:12px;padding-bottom:6px}
+.wk .dh b{display:block;font:700 20px var(--ff-d);color:var(--ink)}
+.wk .dh.tdy b{background:var(--accent);color:#fff;border-radius:50%;width:34px;height:34px;line-height:34px;margin:0 auto 1px}
+.wk .dh.tdy{color:var(--ink)}
+.allday{min-height:26px;display:flex;flex-direction:column;gap:3px;padding-bottom:6px}
+.flag{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;border-radius:6px;padding:3px 6px;white-space:nowrap;overflow:hidden}
+.flag svg{width:12px;height:12px}
+.hours{position:relative}.hours span{position:absolute;right:4px;font-size:11px;color:var(--muted);transform:translateY(-50%)}
+.col{position:relative;border-top:1px solid var(--line-soft)}
+.col.tdy{background:rgba(229,56,59,.035)}
+.col .hl{position:absolute;left:0;right:0;border-top:1px solid var(--line-soft)}
+.ev{position:absolute;left:0;right:0;border-radius:7px;padding:4px 7px;font-size:12px;overflow:hidden;line-height:1.25}
+.ev b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev small{display:block;opacity:.85;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.cls{border-left:3px solid}
+.ev.test{background:var(--accent)!important;color:#fff!important;border:0;box-shadow:0 0 0 2px rgba(229,56,59,.35)}
+.ev.test .tg{font-size:9.5px;font-weight:800;letter-spacing:.06em;background:rgba(255,255,255,.22);border-radius:4px;padding:0 4px;margin-right:4px}
+.ev.study{background:transparent!important;border:1.5px dashed}
+.ev.done{opacity:.5}
+.ev .meta{display:flex;gap:6px;margin-top:2px;font-size:10.5px;opacity:.9}
+.coach{display:inline-block;font-size:9.5px;font-weight:800;border-radius:4px;padding:0 4px;margin-left:3px;background:rgba(169,150,255,.18);color:var(--violet)}
+.now{position:absolute;left:-4px;right:0;border-top:2px solid var(--accent);z-index:5}.now::before{content:"";position:absolute;left:-4px;top:-6px;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.c-red{background:var(--red-s);color:var(--red);border-color:var(--red)}.c-blue{background:var(--blue-s);color:var(--blue);border-color:var(--blue)}.c-violet{background:var(--violet-s);color:var(--violet);border-color:var(--violet)}.c-teal{background:var(--teal-s);color:var(--teal);border-color:var(--teal)}.c-amber{background:var(--amber-s);color:var(--amber);border-color:var(--amber)}.c-grey{background:var(--grey-s);color:var(--grey);border-color:#55555e}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding-top:10px;border-top:1px solid var(--line-soft);margin-top:8px}
+.legend span{display:flex;align-items:center;gap:6px}.legend i{width:16px;height:11px;border-radius:3px;display:inline-block}
+.rp{width:300px;flex:none;display:flex;flex-direction:column;gap:12px}
+.cd{display:flex;align-items:baseline;gap:8px}.cd .n{font:700 34px var(--ff-d);color:var(--accent)}
+.bar{height:7px;background:var(--line-soft);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px}
+.topic{display:grid;grid-template-columns:1fr 90px 34px;gap:8px;align-items:center;font-size:12.5px;padding:3px 0}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px}
+.row{display:flex;align-items:center;gap:8px}
+.up{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line-soft)}
+.up .dt{width:40px;text-align:center;flex:none;font-size:11px;color:var(--muted)}.up .dt b{display:block;font:700 17px var(--ff-d);color:var(--ink)}
+/* month */
+.mo{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.mo .wd{font-size:11.5px;color:var(--muted);font-weight:700;padding:0 6px 4px}
+.mo .d{min-height:104px;border-radius:10px;background:var(--sheet);border:1px solid var(--line-soft);padding:6px;display:flex;flex-direction:column;gap:3px;position:relative}
+.mo .d .no{font:700 14px var(--ff-d);display:flex;justify-content:space-between;align-items:center}
+.mo .d.out{opacity:.35}
+.mo .d.l1{background:#18181b}.mo .d.l2{background:#1d1d21}.mo .d.l3{background:#232328}
+.mo .d.sel{border:2px solid var(--accent)}
+.mo .d.tdy .no span:first-child{background:var(--accent);color:#fff;border-radius:50%;width:24px;height:24px;display:grid;place-items:center;font-size:13px}
+.mo .chip{font-size:11px;font-weight:700;border-radius:5px;padding:2px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mo .chip.test{background:var(--accent);color:#fff}
+.mo .dots{display:flex;gap:3px;margin-top:auto}.mo .dots i{width:6px;height:6px;border-radius:50%}
+.mo .hol{background:repeating-linear-gradient(135deg,#1a1a1e 0 6px,#141417 6px 12px)}
+.mo .holtag{font-size:10.5px;color:var(--muted);font-weight:700}
+.load{font-size:10px;color:var(--muted);font-weight:600}
+/* phone */
+.phone{width:390px;height:844px;border-radius:44px;background:var(--paper);border:10px solid #222226;display:flex;flex-direction:column;overflow:hidden;position:relative;flex:none}
+.sb{display:flex;justify-content:space-between;font-weight:700;font-size:13px;padding:12px 24px 4px}
+.ph{padding:6px 18px;display:flex;flex-direction:column;gap:12px;flex:1;overflow:hidden}
+.strip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.strip div{border-radius:12px;padding:6px 0;font-size:11px;color:var(--muted)}.strip b{display:block;font:700 17px var(--ff-d);color:var(--ink)}
+.strip .on{background:var(--accent);color:#fff}.strip .on b{color:#fff}
+.strip .dt i{display:block;width:5px;height:5px;border-radius:50%;margin:3px auto 0}
+.nowc{border-radius:18px;padding:14px;background:var(--teal-s);border:1px solid #23514c}
+.nowc .lab{font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--teal)}
+.nowc h2{font:700 22px var(--ff-d);margin:2px 0}
+.nowc .pr{height:5px;background:rgba(76,189,180,.2);border-radius:3px;margin:10px 0}.nowc .pr i{display:block;height:100%;width:58%;background:var(--teal);border-radius:3px}
+.nowc .acts{display:flex;gap:8px}.nowc .acts .btn{flex:1;justify-content:center}
+.tl{display:flex;flex-direction:column}
+.tli{display:grid;grid-template-columns:44px 1fr;gap:10px;padding:7px 0}
+.tli .t{font-size:12px;color:var(--muted);font-weight:700;padding-top:3px}
+.tli .bx{border-radius:12px;padding:9px 11px;border-left:3px solid}
+.tli .bx b{display:block}.tli .bx small{color:inherit;opacity:.85}
+.free{border:1.5px dashed #4a4a55!important;background:none!important;color:var(--ink)!important}
+.tabbar{display:flex;justify-content:space-around;border-top:1px solid var(--line);padding:10px 0 22px;color:var(--muted);font-size:10.5px;font-weight:600}
+.tabbar div{display:flex;flex-direction:column;align-items:center;gap:3px}.tabbar .on{color:var(--accent)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--sheet);border-radius:24px 24px 0 0;border-top:1px solid var(--line);padding:10px 18px 26px;display:flex;flex-direction:column;gap:12px;box-shadow:0 -20px 60px rgba(0,0,0,.6)}
+.grab{width:40px;height:5px;border-radius:3px;background:#3a3a40;margin:0 auto 4px}
+.inp{border:1.5px solid var(--accent);border-radius:12px;padding:11px 12px;font-size:16px;display:flex;align-items:center;gap:6px}
+.inp .cur{width:2px;height:19px;background:var(--accent)}
+.parsed{display:grid;grid-template-columns:86px 1fr;gap:8px 10px;font-size:13.5px;align-items:center}
+.parsed .k{color:var(--muted)}
+.seg{display:flex;gap:4px;flex-wrap:wrap}.seg span{border:1px solid var(--line);border-radius:999px;padding:4px 9px;font-size:12.5px;font-weight:600}
+.seg span.on{border-color:var(--accent);background:var(--accent-soft);color:#ffb3b4}
+.tog{width:40px;height:24px;border-radius:12px;background:var(--accent);position:relative;flex:none}.tog::after{content:"";position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+/* timetable */
+.tt{display:grid;grid-template-columns:118px repeat(5,1fr);gap:5px}
+.tt .hd{font-weight:700;font-size:13px;text-align:center;padding:6px 0;color:var(--muted)}
+.tt .p{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;padding-left:4px}.tt .p b{color:var(--ink);font:700 15px var(--ff-d);width:14px}
+.tt .c{border-radius:9px;border:1px dashed var(--line);display:flex;flex-direction:column;justify-content:center;padding:5px 9px;font-size:12px}
+.tt .c.f{border:0;border-left:3px solid}
+.tt .c.f b{font-size:13px}
+.tt .c.pick{border:2px solid var(--accent);background:var(--accent-soft)}
+.tt .brk{grid-column:1/2;font-size:11px;color:var(--muted);display:flex;align-items:center;padding-left:4px;font-style:italic}
+.pop{position:absolute;background:#1d1d20;border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 20px 50px rgba(0,0,0,.6);width:250px;z-index:10}
+.pop .it{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:8px;font-weight:600;font-size:13px}.pop .it i{width:9px;height:9px;border-radius:3px}
+.pop .it.hov{background:var(--line-soft)}
+.pop input{width:100%;background:var(--sheet);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:7px 9px;font:13px var(--ff);margin-top:6px}
+.cap{position:absolute;font:600 12.5px var(--ff);color:#111;background:#FFE46B;border-radius:8px;padding:6px 9px;box-shadow:0 6px 18px rgba(0,0,0,.5);max-width:230px;line-height:1.3;z-index:20}
+.cap::before{content:attr(data-n);display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#111;color:#FFE46B;font-size:11px;margin-right:6px}
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute">
+<symbol id="pen" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5z"/></symbol>
+<symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/></symbol>
+<symbol id="cap" viewBox="0 0 24 24"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></symbol>
+<symbol id="code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="flag" viewBox="0 0 24 24"><path d="M4 22V4c4-2 8 2 12 0v10c-4 2-8-2-12 0"/></symbol>
+<symbol id="left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="page" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
+<symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+</svg>
+
+<!-- ============ A: WEEK ============ -->
+<div class="frame" id="A" style="width:1440px;height:900px">
+  <div class="side" id="sideA"></div>
+  <div class="main">
+    <div class="top">
+      <div><h1>Calendar</h1><div class="sub">7 – 13 December · <span style="color:var(--red);font-weight:700">Bio test on Friday</span></div></div>
+      <div class="grow"></div>
+      <div class="quick"><svg class="i" style="width:16px;height:16px"><use href="#plus"/></svg>Add: “Bio test Fri 8:20”…<kbd>Enter</kbd></div>
+      <span class="btn ghost"><svg class="i" style="width:15px;height:15px"><use href="#left"/></svg></span><span class="btn">Today</span><span class="btn ghost"><svg class="i" style="width:15px;height:15px"><use href="#right"/></svg></span>
+      <div class="tabs"><b>Day</b><b class="on">Week</b><b>Month</b></div>
+    </div>
+    <div style="display:flex;gap:14px;flex:1;min-height:0">
+      <div class="card" style="flex:1;min-width:0;display:flex;flex-direction:column;padding:12px 14px">
+        <div class="wk" id="wkA"></div>
+        <div class="legend">
+          <span><i class="c-blue" style="border-left:3px solid var(--blue)"></i>Class (from your timetable)</span>
+          <span><i style="background:var(--accent)"></i>Test (from Subjects)</span>
+          <span><svg class="i" style="width:13px;height:13px;color:var(--amber)"><use href="#flag"/></svg>Deadline (from a project)</span>
+          <span><i style="border:1.5px dashed var(--violet)"></i>Study session</span>
+          <span><b style="color:var(--violet)">✦</b>added by the coach (you can move or remove it)</span>
+          <span><i class="c-grey"></i>Your own event</span>
+        </div>
+      </div>
+      <div class="rp">
+        <div class="card">
+          <h3><svg class="i" style="color:var(--accent)"><use href="#target"/></svg>Bio test<span class="grow"></span><span class="pill c-red">Fri 08:20</span></h3>
+          <div class="cd"><span class="n">3</span><span class="muted">days left · ready</span><b style="margin-left:auto;font:700 20px var(--ff-d)">62%</b></div>
+          <div class="bar" style="margin:6px 0 10px"><i style="width:62%;background:var(--amber)"></i></div>
+          <div class="topic"><span>Mitosis</span><div class="bar"><i style="width:45%;background:var(--red)"></i></div><span class="sm muted">45%</span></div>
+          <div class="topic"><span>Cell respiration</span><div class="bar"><i style="width:70%;background:var(--amber)"></i></div><span class="sm muted">70%</span></div>
+          <div class="topic"><span>Membranes</span><div class="bar"><i style="width:84%;background:var(--teal)"></i></div><span class="sm muted">84%</span></div>
+          <div class="row" style="margin-top:10px"><span class="btn pri"><svg class="i" style="width:15px;height:15px"><use href="#spark"/></svg>Plan it for me</span><span class="btn">Study project</span></div>
+        </div>
+        <div class="card" style="padding-bottom:6px">
+          <h3>Coming up</h3>
+          <div class="up"><div class="dt">Thu<b>10</b></div><div><b>⚑ Slides due</b><div class="sm muted">Bio presentation · 2 of 5 tasks left</div></div></div>
+          <div class="up"><div class="dt">Fri<b>18</b></div><div><b style="color:var(--red)">Mathe test</b><div class="sm muted">Functions · in 12 days · not planned yet</div></div></div>
+          <div class="up"><div class="dt">Sat<b>19</b></div><div><b>Winter holidays</b><div class="sm muted">until 3 Jan · classes hidden</div></div></div>
+        </div>
+        <div class="card" style="padding:12px 14px">
+          <div class="row sm"><svg class="i" style="width:15px;height:15px;color:var(--teal)"><use href="#page"/></svg><span><b>Mon · Bio</b> <span class="muted">you wrote 2 pages and recorded 38 min</span></span></div>
+          <div class="sm muted" style="margin-top:6px">Click a past class to open the notes from that lesson.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ B: MONTH ============ -->
+<div class="frame" id="B" style="width:1440px;height:900px">
+  <div class="side" id="sideB"></div>
+  <div class="main">
+    <div class="top">
+      <div><h1>December 2026</h1><div class="sub">2 tests · 1 deadline · winter holidays from the 19th</div></div>
+      <div class="grow"></div>
+      <div class="quick"><svg class="i" style="width:16px;height:16px"><use href="#plus"/></svg>Add a test, event or deadline…<kbd>Enter</kbd></div>
+      <span class="btn ghost"><svg class="i" style="width:15px;height:15px"><use href="#left"/></svg></span><span class="btn">Today</span><span class="btn ghost"><svg class="i" style="width:15px;height:15px"><use href="#right"/></svg></span>
+      <div class="tabs"><b>Day</b><b>Week</b><b class="on">Month</b></div>
+    </div>
+    <div style="display:flex;gap:14px;flex:1;min-height:0">
+      <div class="card" style="flex:1;padding:12px">
+        <div class="mo" id="moB"></div>
+        <div class="legend" style="margin-top:10px"><span>Darker day = busier day (classes + sessions)</span><span><i style="background:var(--accent)"></i>Test</span><span><svg class="i" style="width:13px;height:13px;color:var(--amber)"><use href="#flag"/></svg>Deadline</span><span>● dots = classes that day, one per subject</span><span><i style="background:repeating-linear-gradient(135deg,#2a2a30 0 3px,#141417 3px 6px)"></i>Holidays</span></div>
+      </div>
+      <div class="rp">
+        <div class="card">
+          <h3>Friday 11 December</h3>
+          <div class="tl">
+            <div class="tli"><div class="t">08:20</div><div class="bx" style="background:var(--accent);border-color:#fff;color:#fff"><b>Bio test</b><small>Mitosis, cell respiration, membranes</small></div></div>
+            <div class="tli"><div class="t">09:45</div><div class="bx c-blue"><b>Mathe</b><small>B204</small></div></div>
+            <div class="tli"><div class="t">13:00</div><div class="bx c-violet"><b>Physik</b><small>C12</small></div></div>
+          </div>
+          <div class="sm muted" style="margin-top:6px">After the test, Cortex Scribe asks for your grade and puts it in Bio.</div>
+        </div>
+        <div class="card">
+          <h3>This month</h3>
+          <div class="topic"><span>Study time</span><div class="bar"><i style="width:55%;background:var(--violet)"></i></div><span class="sm muted">6 h</span></div>
+          <div class="topic"><span>Sessions done</span><div class="bar"><i style="width:75%;background:var(--teal)"></i></div><span class="sm muted">9/12</span></div>
+          <div class="topic"><span>Tests</span><div class="bar"><i style="width:0%"></i></div><span class="sm muted">0/2</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ C: PHONE ============ -->
+<div class="frame" id="C" style="width:1000px;height:920px;padding:28px 40px;gap:60px;justify-content:center;background:#0e0e11">
+  <div class="phone">
+    <div class="sb"><span>13:42</span><span>●●● 82%</span></div>
+    <div class="ph">
+      <div class="row"><div><h1 style="font-size:26px">Today</h1><div class="sub">Tuesday 8 December</div></div><span class="grow"></span><span class="pill" style="background:var(--accent);color:#fff;font-size:12px;padding:5px 10px">Bio test in 3 days</span></div>
+      <div class="strip">
+        <div class="dt">Mon<b>7</b><i style="background:var(--teal)"></i></div><div class="on dt">Tue<b>8</b><i style="background:#fff"></i></div><div class="dt">Wed<b>9</b><i style="background:var(--violet)"></i></div><div class="dt">Thu<b>10</b><i style="background:var(--amber)"></i></div><div class="dt">Fri<b>11</b><i style="background:var(--accent)"></i></div><div class="dt">Sat<b>12</b><i style="background:#555"></i></div><div class="dt">Sun<b>13</b><i style="background:transparent"></i></div>
+      </div>
+      <div class="nowc">
+        <div class="lab">NOW · UNTIL 14:35</div>
+        <h2>Physik</h2><div class="sm" style="color:#9fd8d2">Room C12 · Optics</div>
+        <div class="pr"><i></i></div>
+        <div class="acts"><span class="btn" style="background:#0e2422;border-color:#23514c"><svg class="i" style="width:15px;height:15px;color:var(--teal)"><use href="#page"/></svg>Today’s page</span><span class="btn" style="background:#0e2422;border-color:#23514c"><svg class="i" style="width:15px;height:15px;color:var(--accent)"><use href="#mic"/></svg>Record</span></div>
+      </div>
+      <div class="tl">
+        <div class="tli"><div class="t">14:35</div><div class="bx free"><b>Free · 1 h 25 min</b><small class="muted">Good for a short session</small>
+          <div class="row" style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"><div style="flex:1"><b style="color:var(--violet)">Bio · Mitosis flashcards <span class="coach">✦ coach</span></b><small class="muted">20 min · your weakest topic (45%)</small></div><span class="btn pri" style="padding:7px 10px"><svg class="i" style="width:13px;height:13px;fill:#fff"><use href="#play"/></svg>Start</span></div></div></div>
+        <div class="tli"><div class="t">16:00</div><div class="bx c-amber"><b>⚑ Bio presentation</b><small>Slides 4–8 · due Thursday</small></div></div>
+        <div class="tli"><div class="t">18:30</div><div class="bx c-grey"><b>Handball training</b><small>Your own event</small></div></div>
+      </div>
+      <div class="sm muted" style="text-align:center">Earlier today: Informatik · 3 pages ›</div>
+    </div>
+    <div class="tabbar"><div><svg class="i"><use href="#home"/></svg>Home</div><div><svg class="i"><use href="#book"/></svg>Notes</div><div class="on"><svg class="i"><use href="#cal"/></svg>Calendar</div><div><svg class="i"><use href="#cap"/></svg>Study</div></div>
+  </div>
+
+  <div class="phone">
+    <div class="sb"><span>13:44</span><span>●●● 82%</span></div>
+    <div class="ph" style="opacity:.35">
+      <div><h1 style="font-size:26px">Today</h1><div class="sub">Tuesday 8 December</div></div>
+      <div class="nowc"><div class="lab">NOW · UNTIL 14:35</div><h2>Physik</h2></div>
+    </div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <div class="row"><b style="font:700 18px var(--ff-d)">Add to calendar</b><span class="grow"></span><span class="muted sm">Cancel</span></div>
+      <div class="inp">mathe test fri 18 8:20<span class="cur"></span></div>
+      <div class="seg"><span>Class</span><span class="on">Test</span><span>Deadline</span><span>Study</span><span>Event</span></div>
+      <div class="parsed">
+        <span class="k">Subject</span><span><span class="pill c-blue" style="font-size:12.5px">● Mathe</span></span>
+        <span class="k">When</span><span><b>Friday 18 December</b>, 08:20 – 09:05</span>
+        <span class="k">Topics</span><span class="seg"><span class="on">Functions</span><span class="on">Quadratics</span><span>Vectors</span><span>+ pages</span></span>
+        <span class="k">Grade goal</span><span class="muted">5.0 <span class="sm">(you need 4.6 for a 5 overall)</span></span>
+      </div>
+      <div class="row" style="background:var(--violet-s);border-radius:12px;padding:10px 12px"><div style="flex:1"><b style="color:var(--violet)">Plan study sessions for me</b><div class="sm muted">Short sessions in your free time, weakest topics first, never two days in a row</div></div><span class="tog"></span></div>
+      <span class="btn pri" style="justify-content:center;padding:12px;font-size:15px">Add test</span>
+      <div class="sm muted" style="text-align:center">Understood without AI. You can type it in English or German.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ D: TIMETABLE ============ -->
+<div class="frame" id="D" style="width:1440px;height:900px">
+  <div class="side" id="sideD"></div>
+  <div class="main">
+    <div class="top">
+      <div><h1>Your timetable</h1><div class="sub">Type it once. It repeats every week until the end of the semester.</div></div>
+      <div class="grow"></div>
+      <div class="tabs"><b class="on">Week A</b><b>Week B</b></div>
+      <span class="btn"><svg class="i" style="width:15px;height:15px"><use href="#file"/></svg>Import from your school (.ics)</span>
+      <span class="btn pri">Done</span>
+    </div>
+    <div style="display:flex;gap:14px;flex:1;min-height:0">
+      <div class="card" style="flex:1;position:relative" id="ttCard">
+        <div class="tt" id="ttD"></div>
+        <div class="pop" style="left:568px;top:470px">
+          <div class="sm muted" style="padding:2px 8px 6px;font-weight:700">Wednesday · lesson 6–7</div>
+          <div class="it"><i style="background:var(--red)"></i>Bio</div>
+          <div class="it hov"><i style="background:var(--blue)"></i>Mathe</div>
+          <div class="it"><i style="background:var(--teal)"></i>Informatik</div>
+          <div class="it"><i style="background:var(--amber)"></i>Englisch</div>
+          <div class="it"><i style="background:var(--violet)"></i>Physik</div>
+          <div class="it muted"><svg class="i" style="width:14px;height:14px"><use href="#plus"/></svg>New subject…</div>
+          <input value="Room: B204">
+          <div class="row sm muted" style="padding:8px 4px 0"><span>☐ Only in week A</span><span class="grow"></span><span>☐ Double lesson</span></div>
+        </div>
+      </div>
+      <div class="rp">
+        <div class="card">
+          <h3>Lesson times</h3>
+          <div class="sm muted" style="margin-bottom:8px">Your school’s bell times. Change one and the whole table follows.</div>
+          <div class="parsed" style="grid-template-columns:1fr auto;font-size:13px">
+            <span>First lesson starts</span><b>07:50</b>
+            <span>A lesson lasts</span><b>45 min</b>
+            <span>Short break</span><b>5 min</b>
+            <span>Long break after lesson 2</span><b>20 min</b>
+            <span>Lunch after lesson 5</span><b>50 min</b>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Days</h3>
+          <div class="seg" style="margin-bottom:8px;gap:3px"><span class="on">Mon</span><span class="on">Tue</span><span class="on">Wed</span><span class="on">Thu</span><span class="on">Fri</span><span>Sat</span></div>
+          <div class="sm muted">Apprentice? Mark the days you’re at work, they show as “Work” and stay free of study sessions.</div>
+        </div>
+        <div class="card">
+          <h3>Holidays and days off</h3>
+          <div class="up"><div class="dt">Dec<b>19</b></div><div><b>Winter holidays</b><div class="sm muted">until 3 January</div></div></div>
+          <div class="up"><div class="dt">Feb<b>6</b></div><div><b>Sports week</b><div class="sm muted">until 14 February</div></div></div>
+          <div class="up" style="color:var(--muted)"><div class="dt">+</div><div>Add holidays</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const ic = (id, s) => '<svg class="i"' + (s ? ' style="' + s + '"' : '') + '><use href="#' + id + '"/></svg>';
+function side(cur) {
+  const nav = [['home','Home'],['book','Notebooks'],['cal','Calendar'],['list','Task projects'],['cap','Study projects'],['code','Coding logbook']];
+  return '<div class="logo">' + ic('pen') + 'Cortex Scribe</div>' + nav.map(([i, n]) => '<div class="nav' + (n === cur ? ' on' : '') + '">' + ic(i) + n + '</div>').join('') +
+    '<div class="nb">NOTEBOOKS</div>' + [['red','Bio'],['blue','Mathe'],['teal','Informatik'],['amber','Englisch'],['violet','Physik']].map(([c, n]) => '<div class="nbi"><i style="background:var(--' + c + ')"></i>' + n + '</div>').join('');
+}
+['sideA','sideB','sideD'].forEach(id => document.getElementById(id).innerHTML = side('Calendar'));
+
+/* ---- week ---- */
+const H = 41, T0 = 7, T1 = 20;
+const y = (t) => { const [h, m] = t.split(':').map(Number); return (h + m / 60 - T0) * H; };
+const days = [['Mon',7],['Tue',8],['Wed',9],['Thu',10],['Fri',11],['Sat',12],['Sun',13]];
+const ev = {
+  0: [['cls','blue','07:50','09:25','Mathe','B204','<span>📄 1</span>'],['cls','red','09:45','11:20','Bio','Lab','<span>📄 2</span><span>🎙 38 min</span>'],['cls','amber','13:00','14:35','Englisch','A11','<span>📄 1</span>'],['study done','red','16:00','16:30','✓ Membranes quiz','20 min · 84%','']],
+  1: [['cls','teal','07:50','11:20','Informatik','PC room · project','<span>📄 3</span>'],['cls','violet','13:00','14:35','Physik','C12',''],['study','red','16:00','16:25','Mitosis flashcards','20 min','',1],['event','grey','18:30','20:00','Handball','','']],
+  2: [['cls','red','07:50','09:25','Bio','Lab',''],['cls','blue','09:45','11:20','Mathe','B204',''],['study','red','14:00','14:40','Read: cell respiration','p. 3–5 · 30 min','',1],['study','amber','16:00','17:00','Slides 4–8','Bio presentation','']],
+  3: [['cls','amber','07:50','09:25','Englisch','A11',''],['cls','teal','09:45','11:20','Informatik','PC room',''],['event','grey','15:00','16:30','Coding club','',''],['study','red','17:00','17:40','Mixed quiz like the test','30 min','',1]],
+  4: [['test','red','08:20','09:05','Bio test','Mitosis · respiration · membranes',''],['cls','blue','09:45','11:20','Mathe','B204',''],['cls','violet','13:00','14:35','Physik','C12','']],
+  5: [['event','grey','10:00','11:30','Handball match','away','']],
+  6: [['study','blue','15:00','15:30','Mathe: functions','first session','',1]],
+};
+const allday = { 3: ['<div class="flag c-amber">' + ic('flag') + 'Slides due</div>'], 6: ['<div class="flag c-grey">Plan next week</div>'] };
+let w = '<div></div>' + days.map(([n, d], i) => '<div class="dh' + (i === 1 ? ' tdy' : '') + '"><b>' + d + '</b>' + n + '</div>').join('');
+w += '<div class="sm muted" style="font-size:10.5px;text-align:right;padding-top:5px">all day</div>' + days.map((_, i) => '<div class="allday">' + (allday[i] || []).join('') + '</div>').join('');
+let hrs = '<div class="hours" style="height:' + (T1 - T0) * H + 'px">';
+for (let h = T0 + 1; h < T1; h++) hrs += '<span style="top:' + (h - T0) * H + 'px">' + String(h).padStart(2, '0') + '</span>';
+w += hrs + '</div>';
+days.forEach((_, i) => {
+  let c = '<div class="col' + (i === 1 ? ' tdy' : '') + '" style="height:' + (T1 - T0) * H + 'px">';
+  for (let h = T0 + 1; h < T1; h++) c += '<div class="hl" style="top:' + (h - T0) * H + 'px"></div>';
+  (ev[i] || []).forEach(([k, col, s, e, t, sub, meta, coach]) => {
+    const kinds = k.split(' ');
+    const cls = 'ev ' + k + ' c-' + col;
+    const tg = k === 'test' ? '<span class="tg">TEST</span>' : '';
+    const hh = y(e) - y(s) - 2, tight = hh < 36;
+    c += '<div class="' + cls + '" style="top:' + (y(s) + 1) + 'px;height:' + hh + 'px' + (tight ? ';padding:3px 6px' : '') + '"><b>' + tg + (coach ? '✦ ' : '') + t + '</b>' + (tight ? '' : (sub ? '<small>' + s + ' · ' + sub + '</small>' : '<small>' + s + '–' + e + '</small>')) + (meta ? '<div class="meta">' + meta + '</div>' : '') + '</div>';
+  });
+  if (i === 1) c += '<div class="now" style="top:' + y('13:42') + 'px"></div>';
+  c += '</div>';
+  w += c;
+});
+document.getElementById('wkA').innerHTML = w;
+
+/* ---- month ---- */
+let m = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => '<div class="wd">' + d + '</div>').join('');
+const start = 30; // Mon 30 Nov
+const dots = { 0: ['blue','red','amber'], 1: ['teal','violet'], 2: ['red','blue'], 3: ['amber','teal'], 4: ['red','blue','violet'] };
+const extra = {
+  8: ['<div class="chip c-red">✦ Mitosis cards</div>'],
+  9: ['<div class="chip c-red">Read: respiration</div>'],
+  10: ['<div class="chip c-amber">⚑ Slides due</div>', '<div class="chip c-red">✦ Mixed quiz</div>'],
+  11: ['<div class="chip test">Bio test 08:20</div>'],
+  12: ['<div class="chip c-grey">Handball match</div>'],
+  13: ['<div class="chip c-blue">✦ Functions</div>'],
+  15: ['<div class="chip c-blue">✦ Quadratics</div>'],
+  17: ['<div class="chip c-blue">✦ Mixed quiz</div>'],
+  18: ['<div class="chip test">Mathe test 08:20</div>'],
+  3: ['<div class="chip c-grey">Coding club</div>'],
+  1: ['<div class="chip c-violet">Physik lab report</div>'],
+};
+for (let k = 0; k < 42; k++) {
+  const dn = k < 1 ? 30 : (k <= 31 ? k : k - 31);
+  const out = k < 1 || k > 31;
+  const wd = k % 7;
+  const date = out ? 0 : dn;
+  const hol = !out && date >= 19 || (out && k > 31);
+  const busy = hol || wd > 4 ? 0 : (date === 11 || date === 10 ? 3 : (wd === 0 || wd === 4 ? 2 : 1));
+  let cl = 'd' + (out ? ' out' : '') + (hol ? ' hol' : ' l' + busy) + (date === 8 ? ' tdy' : '') + (date === 11 ? ' sel' : '');
+  let inner = '<div class="no"><span>' + dn + '</span>' + (!hol && !out && wd < 5 ? '<span class="load">' + ['', 'light', 'normal', 'busy'][busy] + '</span>' : '') + '</div>';
+  if (date === 19) inner += '<div class="holtag">Winter holidays →</div>';
+  if (date === 24) inner += '<div class="chip c-grey">Christmas Eve</div>';
+  if (!out) (extra[date] || []).forEach(x => inner += x);
+  if (!hol && !out && dots[wd]) inner += '<div class="dots">' + dots[wd].map(c => '<i style="background:var(--' + c + ')"></i>').join('') + '</div>';
+  m += '<div class="' + cl + '">' + inner + '</div>';
+}
+document.getElementById('moB').innerHTML = m;
+
+/* ---- timetable ---- */
+const per = [['1','07:50','08:35'],['2','08:40','09:25'],['brk','Long break · 20 min'],['3','09:45','10:30'],['4','10:35','11:20'],['5','11:25','12:10'],['brk','Lunch · 50 min'],['6','13:00','13:45'],['7','13:50','14:35'],['8','14:45','15:30']];
+const tt = { // day -> lesson -> [col, name, room, span]
+  0: { 1: ['blue','Mathe','B204',2], 3: ['red','Bio','Lab',2], 6: ['amber','Englisch','A11',2] },
+  1: { 1: ['teal','Informatik','PC room',4], 6: ['violet','Physik','C12',2] },
+  2: { 1: ['red','Bio','Lab',2], 3: ['blue','Mathe','B204',2] },
+  3: { 1: ['amber','Englisch','A11',2], 3: ['teal','Informatik','PC room',2], 8: ['grey','Coding club','free choice',1] },
+  4: { 1: ['red','Bio','Lab',2], 3: ['blue','Mathe','B204',2], 6: ['violet','Physik','C12',2] },
+};
+let t = '<div></div>' + ['Mon','Tue','Wed','Thu','Fri'].map(d => '<div class="hd">' + d + '</div>').join('');
+let row = 2;
+const cells = [];
+per.forEach((p) => {
+  if (p[0] === 'brk') { t += '<div class="brk" style="grid-row:' + row + '">' + p[1] + '</div>'; row++; return; }
+  t += '<div class="p" style="grid-row:' + row + ';grid-column:1"><b>' + p[0] + '</b>' + p[1] + ' – ' + p[2] + '</div>';
+  p.row = row; row++;
+});
+const rowOf = {}; per.forEach(p => { if (p[0] !== 'brk') rowOf[p[0]] = p.row; });
+const taken = {};
+for (let d = 0; d < 5; d++) {
+  const L = tt[d];
+  Object.keys(L).forEach(k => {
+    const [c, n, r, span] = L[k];
+    const r0 = rowOf[k], r1 = rowOf[String(+k + span - 1)];
+    for (let q = +k; q < +k + span; q++) taken[d + ':' + q] = 1;
+    t += '<div class="c f c-' + c + '" style="grid-column:' + (d + 2) + ';grid-row:' + r0 + '/' + (r1 + 1) + '"><b>' + n + '</b><span style="opacity:.85">' + r + '</span></div>';
+  });
+  for (let q = 1; q <= 8; q++) if (!taken[d + ':' + q]) {
+    const pick = d === 2 && (q === 6 || q === 7);
+    if (pick && q === 7) continue;
+    t += '<div class="c' + (pick ? ' pick' : '') + '" style="grid-column:' + (d + 2) + ';grid-row:' + rowOf[String(q)] + (pick ? '/' + (rowOf['7'] + 1) : '') + '">' + (pick ? '<b style="color:#ffb3b4">+ Mathe?</b>' : '') + '</div>';
+  }
+}
+document.getElementById('ttD').innerHTML = t;
+document.getElementById('ttD').style.gridTemplateRows = 'auto ' + per.map(p => p[0] === 'brk' ? '30px' : '60px').join(' ');
+</script>
+</body></html>
